@@ -219,6 +219,10 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: Sendable {
 
   public var contextLimit: Int64 = 0
 
+  /// Its reply is being written: words have begun coming since it last
+  /// thought or called a tool.
+  public var responding: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -502,7 +506,7 @@ nonisolated extension AgentProtocol_V1_Subagent: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EphemeralState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -519,6 +523,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       case 7: try { try decoder.decodeSingularStringField(value: &self.model) }()
       case 8: try { try decoder.decodeSingularInt64Field(value: &self.contextUsed) }()
       case 9: try { try decoder.decodeSingularInt64Field(value: &self.contextLimit) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.responding) }()
       default: break
       }
     }
@@ -552,6 +557,9 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
     if self.contextLimit != 0 {
       try visitor.visitSingularInt64Field(value: self.contextLimit, fieldNumber: 9)
     }
+    if self.responding != false {
+      try visitor.visitSingularBoolField(value: self.responding, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -565,6 +573,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
     if lhs.model != rhs.model {return false}
     if lhs.contextUsed != rhs.contextUsed {return false}
     if lhs.contextLimit != rhs.contextLimit {return false}
+    if lhs.responding != rhs.responding {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
