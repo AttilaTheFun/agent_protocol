@@ -241,7 +241,8 @@ final class MCPRelayTests: XCTestCase {
         spec.model = "m"
         let mcp = HarnessLaunch.MCP(command: "/opt/agent/agent-wrapper", socket: "/tmp/agent-mcp-ab12cd/mcp.sock")
         let manual = try HarnessLaunch.for(spec, claudeProgram: "/bin/claude", mcp: mcp)
-        XCTAssertEqual(manual.arguments, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "m",
+        XCTAssertEqual(manual.arguments, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                                          "--include-partial-messages", "--model", "m",
                                           "--mcp-config", mcp.config, "--permission-prompt-tool", "mcp__visor__approve"])
         XCTAssertEqual(manual.environment, ["AGENT_MCP_SOCKET": "/tmp/agent-mcp-ab12cd/mcp.sock"])
         let config = try XCTUnwrap(JSONLine.object(mcp.config))
@@ -254,7 +255,8 @@ final class MCPRelayTests: XCTestCase {
         spec.skipPermissions = true
         spec.resumeSessionID = "s1"
         let skipping = try HarnessLaunch.for(spec, claudeProgram: "/bin/claude", mcp: mcp)
-        XCTAssertEqual(skipping.arguments, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "m",
+        XCTAssertEqual(skipping.arguments, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                                            "--include-partial-messages", "--model", "m",
                                             "--resume", "s1", "--mcp-config", mcp.config, "--permission-mode", "bypassPermissions"])
 
         let none = try HarnessLaunch.for(spec, claudeProgram: "/bin/claude")

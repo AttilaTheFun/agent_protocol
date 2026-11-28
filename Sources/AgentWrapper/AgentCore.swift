@@ -34,6 +34,14 @@ public actor AgentCore {
     private var handingBack: (@Sendable (_ sessionID: String) async -> Void)?
     /// Whether the harness has ended and its end waits on the hand-back.
     private var awaitingReturn = false
+    /// Whether the harness says as they begin what its blocks are
+    /// (`--include-partial-messages`): then thinking and responding are
+    /// theirs alone, and a whole message's blocks, which come after they
+    /// end, say nothing of them.
+    private var streaming = false
+    /// The tool calls of the turn under way whose results have come: a
+    /// whole message naming one again doesn't start it again.
+    private var finished: Set<String> = []
 
     /// Why a harness didn't start.
     public enum Problem: Error, Equatable, CustomStringConvertible {
@@ -279,14 +287,22 @@ public actor AgentCore {
                 row.role = .assistant
                 row.text = text
                 put(row)
-                if now.thinking {
+                if !streaming, now.thinking {
                     now.thinking = false
                     tell(.state(now))
                 }
             case .thinking:
-                if !now.thinking {
-                    now.thinking = true
-                    tell(.state(now))
+                if !streaming { moved(thinking: true, responding: false) }
+            case .blockStarted(let block):
+                streaming = true
+                switch block {
+                case .thinking:
+                    moved(thinking: true, responding: false)
+                case .text:
+                    moved(thinking: false, responding: true)
+                case .toolUse(let id, let name):
+                    // Its row, and its label, come with the whole message.
+                    called(id: id, name: name, label: nil)
                 }
             case .toolStarted(let id, let name, let label):
                 var row = AgentProtocol_V1_TranscriptEntry()
@@ -294,14 +310,9 @@ public actor AgentCore {
                 row.role = .assistant
                 row.activities = [label]
                 put(row)
-                var call = AgentProtocol_V1_ToolCall()
-                call.id = id
-                call.name = name
-                call.label = label
-                now.tools.append(call)
-                now.activity = label
-                tell(.state(now))
+                called(id: id, name: name, label: label)
             case .toolFinished(let id):
+                finished.insert(id)
                 now.tools.removeAll { $0.id == id }
                 tell(.state(now))
             case .turnEnded(let error):
@@ -316,6 +327,40 @@ public actor AgentCore {
         }
     }
 
+    /// Thinking and responding as they are now, told when they changed.
+    private func moved(thinking: Bool, responding: Bool) {
+        guard now.thinking != thinking || now.responding != responding else { return }
+        now.thinking = thinking
+        now.responding = responding
+        tell(.state(now))
+    }
+
+    /// A tool's call under way: started once, by its id, whether its block
+    /// began or its whole message came first; the whole message's label
+    /// (`label`, nil for a block's start, which knows only its name)
+    /// replaces the name it began with. One whose result has come isn't
+    /// started again.
+    private func called(id: String, name: String, label: String?) {
+        guard !finished.contains(id) else { return }
+        if let place = now.tools.firstIndex(where: { $0.id == id }) {
+            guard let label, now.tools[place].label != label else { return }
+            now.tools[place].label = label
+            if now.activity == now.tools[place].name || now.activity.isEmpty { now.activity = label }
+        } else {
+            var call = AgentProtocol_V1_ToolCall()
+            call.id = id
+            call.name = name
+            call.label = label ?? name
+            now.tools.append(call)
+            now.activity = call.label
+            if streaming {
+                now.thinking = false
+                now.responding = false
+            }
+        }
+        tell(.state(now))
+    }
+
     /// The turn's end: free, or on to the next message waiting.
     private func endTurn(error: String?) {
         if interrupted {
@@ -326,8 +371,10 @@ public actor AgentCore {
         interrupted = false
         now.busy = false
         now.thinking = false
+        now.responding = false
         now.tools = []
         now.activity = ""
+        finished = []
         if waiting.isEmpty {
             tell(.state(now))
         } else {
