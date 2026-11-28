@@ -60,6 +60,8 @@ public struct HarnessLaunch: Sendable, Equatable {
 
     /// Claude Code in print mode, talking stream JSON both ways, its stdin
     /// kept open for each turn: `claude -p`, for any harness, is the idea.
+    /// With `--include-partial-messages`, so that thinking, words and a
+    /// tool's call are known as they begin (ClaudeLine.blockStarted).
     /// With `mcp`, the MCP server "visor" (`--mcp-config`), and, when the
     /// agent asks before acting, its `approve` as the permission prompt;
     /// when it acts, `--permission-mode bypassPermissions`. A resumed
@@ -68,7 +70,8 @@ public struct HarnessLaunch: Sendable, Equatable {
     public static func claude(_ spec: AgentProtocol_V1_AgentSpec, program: String? = nil, mcp: MCP? = nil,
                               path: String? = ProcessInfo.processInfo.environment["PATH"]) throws(Problem) -> HarnessLaunch {
         guard let executable = program ?? locate("claude", path: path) else { throw .notFound("claude") }
-        var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                         "--include-partial-messages"]
         if !spec.model.isEmpty { arguments += ["--model", spec.model] }
         if !spec.resumeSessionID.isEmpty { arguments += ["--resume", spec.resumeSessionID] }
         var environment: [String: String] = [:]

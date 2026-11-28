@@ -64,6 +64,21 @@ enum FakeClaude {
     /// The interruptible stand-in's path, made once.
     static let interruptible = write(interruptibleScript)
 
+    /// A stand-in that answers each turn with the lines of a recording, as
+    /// they were: the file its first argument names, one line each. It
+    /// says its session first.
+    static let replayingScript = #"""
+    import json, sys
+    recording = open(sys.argv[1]).read().splitlines()
+    print(json.dumps({"type": "system", "subtype": "init", "session_id": "replay-session", "model": "replay-model"}), flush=True)
+    for line in sys.stdin:
+        for said in recording:
+            print(said, flush=True)
+    """#
+
+    /// The replaying stand-in's path, made once.
+    static let replaying = write(replayingScript)
+
     /// A Python script as an executable temporary file: its path.
     static func write(_ script: String) -> String {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("fake-claude-\(UUID().uuidString.prefix(8)).py")

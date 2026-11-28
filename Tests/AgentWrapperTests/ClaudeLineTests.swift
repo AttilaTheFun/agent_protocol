@@ -16,6 +16,31 @@ final class ClaudeLineTests: XCTestCase {
         XCTAssertEqual(ClaudeLine.read(#"{"type":"result","subtype":"error_max_turns","is_error":true}"#), [.turnEnded(error: "error_max_turns")])
     }
 
+    /// With --include-partial-messages: a block's start, as it begins; its
+    /// deltas, its end and the message's own events say nothing, and a
+    /// subagent's blocks are its own.
+    func testABlocksStartIsKnownAsItBegins() {
+        func event(_ event: String, parent: String = "null") -> String {
+            #"{"type":"stream_event","event":"# + event + #","session_id":"s1","parent_tool_use_id":"# + parent + #","uuid":"u"}"#
+        }
+        XCTAssertEqual(ClaudeLine.read(event(#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#)),
+                       [.blockStarted(.thinking)])
+        XCTAssertEqual(ClaudeLine.read(event(#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#)),
+                       [.blockStarted(.text)])
+        XCTAssertEqual(ClaudeLine.read(event(#"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_1","name":"Bash","input":{}}}"#)),
+                       [.blockStarted(.toolUse(id: "toolu_1", name: "Bash"))])
+        for quiet in [#"{"type":"message_start","message":{"id":"msg_1","content":[]}}"#,
+                      #"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hi"}}"#,
+                      #"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"command\""}}"#,
+                      #"{"type":"content_block_stop","index":1}"#,
+                      #"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#,
+                      #"{"type":"message_stop"}"#] {
+            XCTAssertEqual(ClaudeLine.read(event(quiet)), [], quiet)
+        }
+        XCTAssertEqual(ClaudeLine.read(event(#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+                                             parent: #""toolu_task""#)), [], "a subagent's words aren't the turn's")
+    }
+
     func testAnythingElseIsNothing() {
         XCTAssertEqual(ClaudeLine.read("not json"), [])
         XCTAssertEqual(ClaudeLine.read(#"{"type":"stream_event"}"#), [])

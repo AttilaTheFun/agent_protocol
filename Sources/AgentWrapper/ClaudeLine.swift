@@ -3,15 +3,23 @@ import Foundation
 
 /// One line of Claude Code's `--output-format stream-json`, read as what it
 /// means for the conversation: its session, its rows, its tools, the end of
-/// a turn. A line it doesn't know means nothing.
+/// a turn. A line it doesn't know means nothing. With
+/// `--include-partial-messages`, a `stream_event` line says as it happens
+/// that a block of the message began (thinking, words, a tool's call),
+/// before the whole message comes; the rows still come from the whole
+/// messages alone.
 public enum ClaudeLine: Sendable, Equatable {
     /// The session began (or resumed): its id and model.
     case started(sessionID: String, model: String)
     /// Words the agent wrote: a row, by the message's id and the block's
     /// place in it.
     case text(id: String, text: String)
-    /// The agent thought (its words are its own, not shown).
+    /// The agent thought (its words are its own, not shown): a whole
+    /// message's thinking block.
     case thinking
+    /// A block of the message under way began (a `stream_event`'s
+    /// `content_block_start`), before its message is whole.
+    case blockStarted(Block)
     /// A tool call began.
     case toolStarted(id: String, name: String, label: String)
     /// A tool call's result came back.
@@ -21,6 +29,17 @@ public enum ClaudeLine: Sendable, Equatable {
     /// Claude answered a control request of ours (an interrupt): its id,
     /// and why it failed when it did.
     case controlAnswered(requestID: String, error: String?)
+
+    /// A block of a message under way, as it begins.
+    public enum Block: Sendable, Equatable {
+        /// The agent began thinking.
+        case thinking
+        /// The agent began writing words.
+        case text
+        /// The agent began a tool's call: its id and name (its input, and
+        /// so its label, come with the whole message).
+        case toolUse(id: String, name: String)
+    }
 
     /// What `line` means, in order; none for a line that isn't JSON or isn't known.
     public static func read(_ line: String) -> [ClaudeLine] {
@@ -48,6 +67,23 @@ public enum ClaudeLine: Sendable, Equatable {
                 default:
                     return nil
                 }
+            }
+        case "stream_event":
+            // {"type":"stream_event","event":{"type":"content_block_start","index":…,"content_block":{"type":…}},
+            //  "parent_tool_use_id":…}: a subagent's (a parent tool's id) is its own, not the turn's.
+            guard (object["parent_tool_use_id"] as? String ?? "").isEmpty,
+                  let event = object["event"] as? [String: Any], event["type"] as? String == "content_block_start",
+                  let block = event["content_block"] as? [String: Any] else { return [] }
+            switch block["type"] as? String {
+            case "thinking", "redacted_thinking":
+                return [.blockStarted(.thinking)]
+            case "text":
+                return [.blockStarted(.text)]
+            case "tool_use", "server_tool_use":
+                guard let id = block["id"] as? String, !id.isEmpty else { return [] }
+                return [.blockStarted(.toolUse(id: id, name: block["name"] as? String ?? "Tool"))]
+            default:
+                return []
             }
         case "user":
             guard let message = object["message"] as? [String: Any], let content = message["content"] as? [[String: Any]] else { return [] }
