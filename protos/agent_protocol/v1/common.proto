@@ -84,11 +84,18 @@ message EphemeralState {
   repeated string queued = 6;
   // The model it says it is using.
   string model = 7;
+  // The tokens its last request carried (its context), and the model's
+  // window when the wrapper knows it; 0 when not known.
   int64 context_used = 8;
   int64 context_limit = 9;
   // Its reply is being written: words have begun coming since it last
   // thought or called a tool.
   bool responding = 10;
+  // It compacted its context without saying its size after (one that
+  // says sets context_used at once), and no request since has measured
+  // it: the tokens it held before (context_used is 0 until the next
+  // request's). 0 otherwise.
+  int64 context_compacted = 11;
 }
 
 // A permission the agent asks for (a tool call to allow or refuse).

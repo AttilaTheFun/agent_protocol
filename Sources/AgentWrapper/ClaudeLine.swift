@@ -20,6 +20,11 @@ public enum ClaudeLine: Sendable, Equatable {
     /// A block of the message under way began (a `stream_event`'s
     /// `content_block_start`), before its message is whole.
     case blockStarted(Block)
+    /// The tokens a request of the agent's own carried: its context now.
+    case context(used: Int)
+    /// A compaction finished: the tokens the context held before, and
+    /// after when Claude Code says (`post_tokens`).
+    case compacted(before: Int, after: Int?)
     /// A tool call began.
     case toolStarted(id: String, name: String, label: String)
     /// A tool call's result came back.
@@ -48,12 +53,22 @@ public enum ClaudeLine: Sendable, Equatable {
               let type = object["type"] as? String else { return [] }
         switch type {
         case "system":
+            // {"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":…,"pre_tokens":N,"post_tokens"?:M,…}}
+            if object["subtype"] as? String == "compact_boundary" {
+                let metadata = object["compact_metadata"] as? [String: Any] ?? [:]
+                return [.compacted(before: metadata["pre_tokens"] as? Int ?? 0, after: metadata["post_tokens"] as? Int)]
+            }
             guard object["subtype"] as? String == "init", let session = object["session_id"] as? String else { return [] }
             return [.started(sessionID: session, model: object["model"] as? String ?? "")]
         case "assistant":
             guard let message = object["message"] as? [String: Any], let content = message["content"] as? [[String: Any]] else { return [] }
             let messageID = message["id"] as? String ?? UUID().uuidString
-            return content.enumerated().compactMap { index, block in
+            // The request's tokens, its cache's included: the context, for
+            // the agent's own messages (a subagent's are its own).
+            let usage = message["usage"] as? [String: Any] ?? [:]
+            let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
+            let measured: [ClaudeLine] = tokens > 0 && (object["parent_tool_use_id"] as? String ?? "").isEmpty ? [.context(used: tokens)] : []
+            return measured + content.enumerated().compactMap { index, block in
                 switch block["type"] as? String {
                 case "text":
                     guard let text = block["text"] as? String, !text.isEmpty else { return nil }
