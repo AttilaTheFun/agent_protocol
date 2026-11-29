@@ -1,0 +1,53 @@
+// The context through a compaction, through AgentCore: a request's tokens
+// are context_used; Claude Code's compact_boundary makes it 0 and says what
+// it held (context_compacted) until the next request's tokens replace both.
+
+import AgentProtocol
+import AgentWrapper
+import XCTest
+
+final class CompactionTests: XCTestCase {
+    /// A turn of `/compact` after a full context, then the next request.
+    static let recorded = [
+        #"{"type":"assistant","message":{"id":"msg_1","role":"assistant","content":[{"type":"text","text":"Long."}],"usage":{"input_tokens":4,"cache_creation_input_tokens":96,"cache_read_input_tokens":917400}},"session_id":"replay-session","parent_tool_use_id":null}"#,
+        #"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":918000,"post_tokens":15784},"session_id":"replay-session"}"#,
+        #"{"type":"assistant","message":{"id":"msg_2","role":"assistant","content":[{"type":"text","text":"Short."}],"usage":{"input_tokens":4,"cache_creation_input_tokens":20996,"cache_read_input_tokens":0}},"session_id":"replay-session","parent_tool_use_id":null}"#,
+        #"{"type":"result","subtype":"success","is_error":false,"result":"Short.","session_id":"replay-session"}"#,
+    ]
+
+    func testACompactionSaysWhatTheContextHeldUntilTheNextRequest() async throws {
+        let recording = FileManager.default.temporaryDirectory.appendingPathComponent("compaction-\(UUID().uuidString.prefix(8)).jsonl")
+        try Data(Self.recorded.joined(separator: "\n").utf8).write(to: recording)
+        defer { try? FileManager.default.removeItem(at: recording) }
+        var spec = AgentProtocol_V1_AgentSpec()
+        spec.harness = "claude"
+        spec.workingDirectory = FileManager.default.temporaryDirectory.path
+        var agent = AgentProtocol_V1_AgentID()
+        agent.uuid = "compaction"
+        agent.dispatcherURL = "http://dispatcher"
+        let core = AgentCore(agent: agent, spec: spec, launch: HarnessLaunch(executable: FakeClaude.replaying, arguments: [recording.path]))
+        let watching = await core.attach()
+        try await core.start()
+        await core.send(id: "m1", text: "/compact")
+        let watch = Task {
+            var said: [String] = []
+            var began = false
+            for await output in watching.changes {
+                guard case .state(let state) = output, began || state.busy else { continue }
+                began = true
+                let words = "used \(state.contextUsed), compacted \(state.contextCompacted)"
+                if words != said.last { said.append(words) }
+                if !state.busy { break }
+            }
+            return said
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            watch.cancel()
+        }
+        let states = await watch.value
+        timeout.cancel()
+        await core.stop(grace: .milliseconds(200))
+        XCTAssertEqual(states, ["used 0, compacted 0", "used 917500, compacted 0", "used 0, compacted 918000", "used 21000, compacted 0"])
+    }
+}

@@ -44,7 +44,17 @@ final class ClaudeLineTests: XCTestCase {
     func testAnythingElseIsNothing() {
         XCTAssertEqual(ClaudeLine.read("not json"), [])
         XCTAssertEqual(ClaudeLine.read(#"{"type":"stream_event"}"#), [])
-        XCTAssertEqual(ClaudeLine.read(#"{"type":"system","subtype":"compact_boundary"}"#), [])
+    }
+
+    func testARequestsTokensAreTheContextAndACompactionSaysWhatItHeld() {
+        let assistant = #"{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"ok"}],"#
+            + #""usage":{"input_tokens":4,"cache_creation_input_tokens":96,"cache_read_input_tokens":917400}}}"#
+        XCTAssertEqual(ClaudeLine.read(assistant), [.context(used: 917_500), .text(id: "m-0", text: "ok")])
+        let subagent = #"{"type":"assistant","parent_tool_use_id":"toolu_task","message":{"id":"s","content":[],"usage":{"input_tokens":5}}}"#
+        XCTAssertEqual(ClaudeLine.read(subagent), [], "a subagent's context is its own")
+        let boundary = #"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":918000,"post_tokens":15784}}"#
+        XCTAssertEqual(ClaudeLine.read(boundary), [.compacted(before: 918_000)])
+        XCTAssertEqual(ClaudeLine.read(#"{"type":"system","subtype":"compact_boundary"}"#), [.compacted(before: 0)])
     }
 
     func testAUserTurnIsOneLineOfStreamJSON() throws {
