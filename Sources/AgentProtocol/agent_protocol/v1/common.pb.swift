@@ -215,6 +215,8 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: Sendable {
   /// The model it says it is using.
   public var model: String = String()
 
+  /// The tokens its last request carried (its context), and the model's
+  /// window when the wrapper knows it; 0 when not known.
   public var contextUsed: Int64 = 0
 
   public var contextLimit: Int64 = 0
@@ -222,6 +224,11 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: Sendable {
   /// Its reply is being written: words have begun coming since it last
   /// thought or called a tool.
   public var responding: Bool = false
+
+  /// It compacted its context and no request since has measured it: the
+  /// tokens it held before (context_used is 0 until the next request's).
+  /// 0 otherwise.
+  public var contextCompacted: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -506,7 +513,7 @@ nonisolated extension AgentProtocol_V1_Subagent: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EphemeralState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -524,6 +531,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       case 8: try { try decoder.decodeSingularInt64Field(value: &self.contextUsed) }()
       case 9: try { try decoder.decodeSingularInt64Field(value: &self.contextLimit) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.responding) }()
+      case 11: try { try decoder.decodeSingularInt64Field(value: &self.contextCompacted) }()
       default: break
       }
     }
@@ -560,6 +568,9 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
     if self.responding != false {
       try visitor.visitSingularBoolField(value: self.responding, fieldNumber: 10)
     }
+    if self.contextCompacted != 0 {
+      try visitor.visitSingularInt64Field(value: self.contextCompacted, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -574,6 +585,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
     if lhs.contextUsed != rhs.contextUsed {return false}
     if lhs.contextLimit != rhs.contextLimit {return false}
     if lhs.responding != rhs.responding {return false}
+    if lhs.contextCompacted != rhs.contextCompacted {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
