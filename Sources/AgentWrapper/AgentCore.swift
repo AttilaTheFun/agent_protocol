@@ -309,11 +309,17 @@ public actor AgentCore {
                 now.contextUsed = Int64(used)
                 now.contextCompacted = 0
                 tell(.state(now))
-            case .compacted(let before):
-                // The last reading is the context as it was, until the
-                // next request's.
-                now.contextCompacted = before > 0 ? Int64(before) : now.contextUsed
-                now.contextUsed = 0
+            case .compacted(let before, let after):
+                if let after, after > 0 {
+                    // Its size now, as Claude Code says it.
+                    now.contextUsed = Int64(after)
+                    now.contextCompacted = 0
+                } else {
+                    // The last reading is the context as it was, until
+                    // the next request's.
+                    now.contextCompacted = before > 0 ? Int64(before) : now.contextUsed
+                    now.contextUsed = 0
+                }
                 tell(.state(now))
             case .toolStarted(let id, let name, let label):
                 var row = AgentProtocol_V1_TranscriptEntry()

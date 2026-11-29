@@ -22,8 +22,9 @@ public enum ClaudeLine: Sendable, Equatable {
     case blockStarted(Block)
     /// The tokens a request of the agent's own carried: its context now.
     case context(used: Int)
-    /// A compaction finished: the tokens the context held before.
-    case compacted(before: Int)
+    /// A compaction finished: the tokens the context held before, and
+    /// after when Claude Code says (`post_tokens`).
+    case compacted(before: Int, after: Int?)
     /// A tool call began.
     case toolStarted(id: String, name: String, label: String)
     /// A tool call's result came back.
@@ -52,10 +53,10 @@ public enum ClaudeLine: Sendable, Equatable {
               let type = object["type"] as? String else { return [] }
         switch type {
         case "system":
-            // {"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":…,"pre_tokens":N,…}}
+            // {"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":…,"pre_tokens":N,"post_tokens"?:M,…}}
             if object["subtype"] as? String == "compact_boundary" {
                 let metadata = object["compact_metadata"] as? [String: Any] ?? [:]
-                return [.compacted(before: metadata["pre_tokens"] as? Int ?? 0)]
+                return [.compacted(before: metadata["pre_tokens"] as? Int ?? 0, after: metadata["post_tokens"] as? Int)]
             }
             guard object["subtype"] as? String == "init", let session = object["session_id"] as? String else { return [] }
             return [.started(sessionID: session, model: object["model"] as? String ?? "")]

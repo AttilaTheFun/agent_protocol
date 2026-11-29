@@ -53,8 +53,10 @@ final class ClaudeLineTests: XCTestCase {
         let subagent = #"{"type":"assistant","parent_tool_use_id":"toolu_task","message":{"id":"s","content":[],"usage":{"input_tokens":5}}}"#
         XCTAssertEqual(ClaudeLine.read(subagent), [], "a subagent's context is its own")
         let boundary = #"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":918000,"post_tokens":15784}}"#
-        XCTAssertEqual(ClaudeLine.read(boundary), [.compacted(before: 918_000)])
-        XCTAssertEqual(ClaudeLine.read(#"{"type":"system","subtype":"compact_boundary"}"#), [.compacted(before: 0)])
+        XCTAssertEqual(ClaudeLine.read(boundary), [.compacted(before: 918_000, after: 15_784)])
+        let unsized = #"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":918000}}"#
+        XCTAssertEqual(ClaudeLine.read(unsized), [.compacted(before: 918_000, after: nil)])
+        XCTAssertEqual(ClaudeLine.read(#"{"type":"system","subtype":"compact_boundary"}"#), [.compacted(before: 0, after: nil)])
     }
 
     func testAUserTurnIsOneLineOfStreamJSON() throws {

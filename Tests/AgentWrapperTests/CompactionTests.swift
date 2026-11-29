@@ -1,6 +1,7 @@
 // The context through a compaction, through AgentCore: a request's tokens
-// are context_used; Claude Code's compact_boundary makes it 0 and says what
-// it held (context_compacted) until the next request's tokens replace both.
+// are context_used; Claude Code's compact_boundary sets it to the size
+// after (post_tokens), or, saying none, makes it 0 and says what it held
+// (context_compacted) until the next request's tokens replace both.
 
 import AgentProtocol
 import AgentWrapper
@@ -15,9 +16,10 @@ final class CompactionTests: XCTestCase {
         #"{"type":"result","subtype":"success","is_error":false,"result":"Short.","session_id":"replay-session"}"#,
     ]
 
-    func testACompactionSaysWhatTheContextHeldUntilTheNextRequest() async throws {
+    /// The states' context through a replay of `lines`, each change once.
+    private func contexts(of lines: [String]) async throws -> [String] {
         let recording = FileManager.default.temporaryDirectory.appendingPathComponent("compaction-\(UUID().uuidString.prefix(8)).jsonl")
-        try Data(Self.recorded.joined(separator: "\n").utf8).write(to: recording)
+        try Data(lines.joined(separator: "\n").utf8).write(to: recording)
         defer { try? FileManager.default.removeItem(at: recording) }
         var spec = AgentProtocol_V1_AgentSpec()
         spec.harness = "claude"
@@ -48,6 +50,20 @@ final class CompactionTests: XCTestCase {
         let states = await watch.value
         timeout.cancel()
         await core.stop(grace: .milliseconds(200))
+        return states
+    }
+
+    /// A boundary that says its size after (post_tokens) is the context at once.
+    func testACompactionThatSaysItsSizeIsTheContextAtOnce() async throws {
+        let states = try await contexts(of: Self.recorded)
+        XCTAssertEqual(states, ["used 0, compacted 0", "used 917500, compacted 0", "used 15784, compacted 0", "used 21000, compacted 0"])
+    }
+
+    /// One that doesn't says what the context held, until the next request.
+    func testACompactionSaysWhatTheContextHeldUntilTheNextRequest() async throws {
+        var lines = Self.recorded
+        lines[1] = #"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":918000},"session_id":"replay-session"}"#
+        let states = try await contexts(of: lines)
         XCTAssertEqual(states, ["used 0, compacted 0", "used 917500, compacted 0", "used 0, compacted 918000", "used 21000, compacted 0"])
     }
 }

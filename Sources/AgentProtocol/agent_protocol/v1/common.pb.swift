@@ -225,9 +225,10 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: Sendable {
   /// thought or called a tool.
   public var responding: Bool = false
 
-  /// It compacted its context and no request since has measured it: the
-  /// tokens it held before (context_used is 0 until the next request's).
-  /// 0 otherwise.
+  /// It compacted its context without saying its size after (one that
+  /// says sets context_used at once), and no request since has measured
+  /// it: the tokens it held before (context_used is 0 until the next
+  /// request's). 0 otherwise.
   public var contextCompacted: Int64 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
