@@ -245,7 +245,8 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     set {message = .hello(newValue)}
   }
 
-  /// New or changed rows, in order.
+  /// New or changed rows, in order: many (a connection's first) in
+  /// several messages of about 1 MiB at most.
   public var entries: AgentProtocol_V1_Entries {
     get {
       if case .entries(let v)? = message {return v}
@@ -309,11 +310,24 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     set {message = .approvalWithdrawn(newValue)}
   }
 
+  /// A piece of a picture a row names (TranscriptEntry.images), before
+  /// the row: a driver keeps the bytes by their digest. A wrapper sends
+  /// each picture once on each connection, before the first row on it
+  /// that names it.
+  public var image: AgentProtocol_V1_ImagePart {
+    get {
+      if case .image(let v)? = message {return v}
+      return AgentProtocol_V1_ImagePart()
+    }
+    set {message = .image(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Message: Equatable, Sendable {
     case hello(AgentProtocol_V1_WrapperHello)
-    /// New or changed rows, in order.
+    /// New or changed rows, in order: many (a connection's first) in
+    /// several messages of about 1 MiB at most.
     case entries(AgentProtocol_V1_Entries)
     case state(AgentProtocol_V1_EphemeralState)
     case approval(AgentProtocol_V1_ApprovalRequest)
@@ -328,8 +342,42 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     /// An ApprovalRequest's id the agent no longer waits on (it gave up on
     /// the call): its prompt can be withdrawn, and no Approval is needed.
     case approvalWithdrawn(String)
+    /// A piece of a picture a row names (TranscriptEntry.images), before
+    /// the row: a driver keeps the bytes by their digest. A wrapper sends
+    /// each picture once on each connection, before the first row on it
+    /// that names it.
+    case image(AgentProtocol_V1_ImagePart)
 
   }
+
+  public init() {}
+}
+
+/// A picture's bytes, or a piece of them: pieces of at most 1 MiB, in
+/// order, so a message stays well inside gRPC's 4 MiB. A picture is whole
+/// when offset plus the piece's length is its size. Pictures over 24 MiB
+/// aren't sent (nor named by a row).
+public nonisolated struct AgentProtocol_V1_ImagePart: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// ImageReference's: the whole picture's SHA-256 (64 lowercase hex
+  /// digits), media type, size in bytes and name.
+  public var digest: String = String()
+
+  public var mediaType: String = String()
+
+  public var size: Int64 = 0
+
+  public var name: String = String()
+
+  /// Where this piece begins in the picture's bytes.
+  public var offset: Int64 = 0
+
+  public var data: Data = Data()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -899,7 +947,7 @@ nonisolated extension AgentProtocol_V1_WrapperHello: SwiftProtobuf.Message, Swif
 
 nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WrapperMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -996,6 +1044,19 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
           self.message = .approvalWithdrawn(v)
         }
       }()
+      case 9: try {
+        var v: AgentProtocol_V1_ImagePart?
+        var hadOneofValue = false
+        if let current = self.message {
+          hadOneofValue = true
+          if case .image(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.message = .image(v)
+        }
+      }()
       default: break
       }
     }
@@ -1039,6 +1100,10 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
       guard case .approvalWithdrawn(let v)? = self.message else { preconditionFailure() }
       try visitor.visitSingularStringField(value: v, fieldNumber: 8)
     }()
+    case .image?: try {
+      guard case .image(let v)? = self.message else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -1046,6 +1111,61 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
 
   public static func ==(lhs: AgentProtocol_V1_WrapperMessage, rhs: AgentProtocol_V1_WrapperMessage) -> Bool {
     if lhs.message != rhs.message {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_ImagePart: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ImagePart"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}digest\0\u{3}media_type\0\u{1}size\0\u{1}name\0\u{1}offset\0\u{1}data\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.digest) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.mediaType) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.size) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.offset) }()
+      case 6: try { try decoder.decodeSingularBytesField(value: &self.data) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.digest.isEmpty {
+      try visitor.visitSingularStringField(value: self.digest, fieldNumber: 1)
+    }
+    if !self.mediaType.isEmpty {
+      try visitor.visitSingularStringField(value: self.mediaType, fieldNumber: 2)
+    }
+    if self.size != 0 {
+      try visitor.visitSingularInt64Field(value: self.size, fieldNumber: 3)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 4)
+    }
+    if self.offset != 0 {
+      try visitor.visitSingularInt64Field(value: self.offset, fieldNumber: 5)
+    }
+    if !self.data.isEmpty {
+      try visitor.visitSingularBytesField(value: self.data, fieldNumber: 6)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_ImagePart, rhs: AgentProtocol_V1_ImagePart) -> Bool {
+    if lhs.digest != rhs.digest {return false}
+    if lhs.mediaType != rhs.mediaType {return false}
+    if lhs.size != rhs.size {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.offset != rhs.offset {return false}
+    if lhs.data != rhs.data {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
