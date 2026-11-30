@@ -120,7 +120,8 @@ final class OwnTurnTests: XCTestCase {
         try await core.start()
         for _ in 0..<50 where await core.sessionID.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         let state = await core.state
-        XCTAssertEqual(await core.sessionID, "fake-session")
+        let session = await core.sessionID
+        XCTAssertEqual(session, "fake-session")
         XCTAssertFalse(state.busy, "its init at the start is no turn")
         await core.stop(grace: .milliseconds(200))
     }
