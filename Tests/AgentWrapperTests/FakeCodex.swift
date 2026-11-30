@@ -2,8 +2,8 @@ import Foundation
 
 /// A stand-in for `codex app-server`: JSON-RPC a line on stdio, played from
 /// a recording, as Visor's fake-claude plays Claude Code's. Written to a
-/// temporary file as a Python script, run with the recording's path and a
-/// log's: every line it is sent is kept in the log, for a test to read.
+/// temporary file as a Python script, run with codex's arguments, then the
+/// recording's path and a log's: every line it is sent is kept in the log, for a test to read.
 ///
 /// The recording is a JSON object:
 /// - `thread`: the result `thread/start` and `thread/resume` answer with
@@ -21,8 +21,9 @@ import Foundation
 enum FakeCodex {
     static let script = #"""
     import json, sys
-    recording = json.load(open(sys.argv[1]))
-    log = open(sys.argv[2], "a")
+    # After codex's own arguments (app-server, -c …): the recording, the log.
+    recording = json.load(open(sys.argv[-2]))
+    log = open(sys.argv[-1], "a")
     thread = recording["thread"]["thread"]["id"]
     turns = recording.get("turns", [])
     started = 0
