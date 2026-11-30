@@ -39,6 +39,11 @@ public actor AgentCore {
     /// theirs alone, and a whole message's blocks, which come after they
     /// end, say nothing of them.
     private var streaming = false
+    /// Whether the harness has had a turn: Claude Code says its init again
+    /// as each turn begins, and once one has, an init while it is free is
+    /// a turn it began itself (a background command's end, a goal's next
+    /// step) rather than its start.
+    private var hadTurn = false
     /// The tool calls of the turn under way whose results have come: a
     /// whole message naming one again doesn't start it again.
     private var finished: Set<String> = []
@@ -339,6 +344,7 @@ public actor AgentCore {
         row.role = .user
         row.text = text
         put(row)
+        hadTurn = true
         now.busy = true
         now.activity = ""
         tell(.state(now))
@@ -381,11 +387,13 @@ public actor AgentCore {
                     session = id
                     tell(.sessionID(id))
                 }
+                if hadTurn { ownTurn() }
                 if !model.isEmpty, model != now.model {
                     now.model = model
                     tell(.state(now))
                 }
             case .text(let message, let text):
+                ownTurn()
                 var row = block(of: message)
                 row.text = text
                 put(row)
@@ -394,6 +402,7 @@ public actor AgentCore {
                     tell(.state(now))
                 }
             case .thinking(let message, let text):
+                if message != nil { ownTurn() }
                 if let message {
                     // Its words go on the message's next row.
                     blocks[message, default: 0] += 1
@@ -401,6 +410,7 @@ public actor AgentCore {
                 }
                 if !streaming { moved(thinking: true, responding: false) }
             case .blockStarted(let block):
+                ownTurn()
                 streaming = true
                 switch block {
                 case .thinking:
@@ -429,6 +439,7 @@ public actor AgentCore {
                 }
                 tell(.state(now))
             case .toolStarted(let id, let name, let label, let message, let input):
+                if message != nil { ownTurn() }
                 if let message {
                     var row = block(of: message)
                     row.id = id
@@ -583,6 +594,19 @@ public actor AgentCore {
         write(lines)
     }
 
+    /// A turn under way that the agent began itself, with nothing sent to
+    /// it (Claude Code's own: a command it ran in the background ended, a
+    /// goal's next step, a wake-up): busy, as one sent is, so that its
+    /// state is told as a turn's and a message sent meanwhile waits for
+    /// its end. Nothing for a turn under way already.
+    private func ownTurn() {
+        hadTurn = true
+        guard !now.busy, endedBecause == nil else { return }
+        now.busy = true
+        now.activity = ""
+        tell(.state(now))
+    }
+
     /// Thinking and responding as they are now, told when they changed.
     private func moved(thinking: Bool, responding: Bool) {
         guard now.thinking != thinking || now.responding != responding else { return }
@@ -636,11 +660,12 @@ public actor AgentCore {
         readFiles = [:]
         codexRun = nil
         codexThought = ""
-        if waiting.isEmpty {
-            tell(.state(now))
-        } else {
+        // Its end told even when a message waits: the next turn is a turn
+        // of its own, which its driver hears begin.
+        if !waiting.isEmpty { now.queued = waiting.dropFirst().map(\.text) }
+        tell(.state(now))
+        if !waiting.isEmpty {
             let next = waiting.removeFirst()
-            now.queued = waiting.map(\.text)
             begin(id: next.id, text: next.text)
         }
     }
