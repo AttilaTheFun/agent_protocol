@@ -52,6 +52,25 @@ public actor AgentCore {
     private var codexAsks: [String: String] = [:]
     /// Where a harness's own approvals go (MCPRelay.ask), in order.
     private let approvals: AsyncStream<ApprovalStep>.Continuation?
+    /// How many blocks of each message have come (a row's id is its
+    /// message's and its place there), and the thinking each holds for
+    /// its next row: of the turn under way.
+    private var blocks: [String: Int] = [:]
+    private var thoughts: [String: String] = [:]
+    /// The file each Read call read, by its id: its result's pictures are
+    /// named by it.
+    private var readFiles: [String: String] = [:]
+    /// Codex's run of assistant items (its message, as Visor's reading of
+    /// its rollout makes one): the first item's id, until a result or a
+    /// turn of the user's ends it; and its reasoning, for the next row.
+    private var codexRun: String?
+    private var codexThought = ""
+    /// The pictures rows name, kept for the connections to come (sent
+    /// before their rows: DriverLink), oldest first, up to
+    /// TranscriptDetail.imagesKept bytes.
+    private var pictures: [String: (picture: TranscriptDetail.Picture, reference: AgentProtocol_V1_ImageReference)] = [:]
+    private var pictureOrder: [String] = []
+    private var pictureBytes = 0
 
     /// An approval asked of the relay, or withdrawn: one at a time, in order.
     private enum ApprovalStep: Sendable {
@@ -313,6 +332,8 @@ public actor AgentCore {
     // MARK: - The harness's side
 
     private func begin(id: String, text: String) {
+        codexRun = nil
+        codexThought = ""
         var row = AgentProtocol_V1_TranscriptEntry()
         row.id = id
         row.role = .user
@@ -364,17 +385,20 @@ public actor AgentCore {
                     now.model = model
                     tell(.state(now))
                 }
-            case .text(let id, let text):
-                var row = AgentProtocol_V1_TranscriptEntry()
-                row.id = id
-                row.role = .assistant
+            case .text(let message, let text):
+                var row = block(of: message)
                 row.text = text
                 put(row)
                 if !streaming, now.thinking {
                     now.thinking = false
                     tell(.state(now))
                 }
-            case .thinking:
+            case .thinking(let message, let text):
+                if let message {
+                    // Its words go on the message's next row.
+                    blocks[message, default: 0] += 1
+                    if !text.isEmpty { thoughts[message] = thoughts[message].map { $0 + "\n\n" + text } ?? text }
+                }
                 if !streaming { moved(thinking: true, responding: false) }
             case .blockStarted(let block):
                 streaming = true
@@ -404,17 +428,24 @@ public actor AgentCore {
                     now.contextUsed = 0
                 }
                 tell(.state(now))
-            case .toolStarted(let id, let name, let label):
-                var row = AgentProtocol_V1_TranscriptEntry()
-                row.id = id
-                row.role = .assistant
-                row.activities = [label]
-                put(row)
+            case .toolStarted(let id, let name, let label, let message, let input):
+                if let message {
+                    var row = block(of: message)
+                    row.id = id
+                    row.activities = [label]
+                    row.toolUse = Self.toolUse(id: id, name: name, input: input)
+                    put(row)
+                    if name == "Read", let file = JSONText.object(input.json)?["file_path"] as? String {
+                        readFiles[id] = (file as NSString).lastPathComponent
+                    }
+                }
                 called(id: id, name: name, label: label)
             case .toolFinished(let id):
                 finished.insert(id)
                 now.tools.removeAll { $0.id == id }
                 tell(.state(now))
+            case .toolResult(let output):
+                result(output)
             case .turnEnded(let error):
                 endTurn(error: error)
             case .controlAnswered(let id, let error):
@@ -453,18 +484,28 @@ public actor AgentCore {
             case .responding:
                 moved(thinking: false, responding: true)
             case .message(let id, let text):
-                var row = AgentProtocol_V1_TranscriptEntry()
-                row.id = id
-                row.role = .assistant
+                var row = codexRow(id)
                 row.text = text
                 put(row)
-            case .toolStarted(let id, let name, let label):
-                var row = AgentProtocol_V1_TranscriptEntry()
-                row.id = id
-                row.role = .assistant
+            case .reasoning(let text):
+                guard !text.isEmpty else { break }
+                codexThought = codexThought.isEmpty ? text : codexThought + "\n\n" + text
+            case .toolStarted(let id, let name, let label, let input):
+                var row = codexRow(id)
                 row.activities = [label]
+                row.toolUse = Self.toolUse(id: id, name: name, input: input)
                 put(row)
                 called(id: id, name: name, label: label)
+            case .toolOutput(let output, let files):
+                // A picture it looked at (Codex's imageView), by its file.
+                var output = output
+                for file in files {
+                    guard let data = FileManager.default.contents(atPath: file), !data.isEmpty, data.count <= TranscriptDetail.imageLimit
+                    else { continue }
+                    output.pictures.append(TranscriptDetail.Picture(data: data, mediaType: Self.mediaType(of: file)))
+                }
+                codexRun = nil
+                result(output, name: files.first.map { ($0 as NSString).lastPathComponent })
             case .toolFinished(let id):
                 guard now.tools.contains(where: { $0.id == id }) else { break }
                 finished.insert(id)
@@ -590,6 +631,11 @@ public actor AgentCore {
         now.tools = []
         now.activity = ""
         finished = []
+        blocks = [:]
+        thoughts = [:]
+        readFiles = [:]
+        codexRun = nil
+        codexThought = ""
         if waiting.isEmpty {
             tell(.state(now))
         } else {
@@ -646,6 +692,86 @@ public actor AgentCore {
         watchers = [:]
         for waiter in endWaiters { waiter.resume(returning: why) }
         endWaiters = []
+    }
+
+    /// The next row of Claude's message `message`: its id by the block's
+    /// place, and the thinking before it.
+    private func block(of message: String) -> AgentProtocol_V1_TranscriptEntry {
+        let place = blocks[message, default: 0]
+        blocks[message] = place + 1
+        var row = AgentProtocol_V1_TranscriptEntry()
+        row.id = "\(message)-\(place)"
+        row.role = .assistant
+        row.messageID = message
+        if let thought = thoughts.removeValue(forKey: message) { row.thinking = TranscriptDetail.thinking(thought) }
+        return row
+    }
+
+    /// Codex's item `id` as a row of its run, with the reasoning before it.
+    private func codexRow(_ id: String) -> AgentProtocol_V1_TranscriptEntry {
+        if codexRun == nil { codexRun = id }
+        var row = AgentProtocol_V1_TranscriptEntry()
+        row.id = id
+        row.role = .assistant
+        row.messageID = codexRun ?? id
+        if !codexThought.isEmpty {
+            row.thinking = TranscriptDetail.thinking(codexThought)
+            codexThought = ""
+        }
+        return row
+    }
+
+    /// A tool's result as its row, its pictures kept for the driver, named
+    /// by the file its call read when it was a Read (or `name`).
+    private func result(_ output: TranscriptDetail.Output, name: String? = nil) {
+        let named = name ?? readFiles[output.toolUseID] ?? ""
+        let row = TranscriptDetail.row(output, name: named)
+        for (picture, reference) in zip(output.pictures, row.images) { keep(picture, reference) }
+        put(row)
+    }
+
+    private static func toolUse(id: String, name: String, input: TranscriptDetail.Input) -> AgentProtocol_V1_ToolUse {
+        var call = AgentProtocol_V1_ToolUse()
+        call.id = id
+        call.name = name
+        call.inputJson = input.json
+        call.inputShortened = input.shortened
+        return call
+    }
+
+    /// A picture's type by its file's extension.
+    static func mediaType(of file: String) -> String {
+        switch (file as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg": "image/jpeg"
+        case "gif": "image/gif"
+        case "webp": "image/webp"
+        default: "image/png"
+        }
+    }
+
+    /// A picture kept for the connections to come, by its digest and name;
+    /// the oldest let go past TranscriptDetail.imagesKept.
+    private func keep(_ picture: TranscriptDetail.Picture, _ reference: AgentProtocol_V1_ImageReference) {
+        let key = Self.pictureKey(reference)
+        guard pictures[key] == nil else { return }
+        pictures[key] = (picture, reference)
+        pictureOrder.append(key)
+        pictureBytes += picture.data.count
+        while pictureBytes > TranscriptDetail.imagesKept, pictureOrder.count > 1 {
+            let oldest = pictureOrder.removeFirst()
+            pictureBytes -= pictures.removeValue(forKey: oldest)?.picture.data.count ?? 0
+        }
+    }
+
+    static func pictureKey(_ reference: AgentProtocol_V1_ImageReference) -> String {
+        reference.digest + "/" + reference.name
+    }
+
+    /// A row's picture's pieces, for the driver: none once it has been let
+    /// go (the driver has had it).
+    public func parts(of reference: AgentProtocol_V1_ImageReference) -> [AgentProtocol_V1_ImagePart] {
+        guard let kept = pictures[Self.pictureKey(reference)] else { return [] }
+        return TranscriptDetail.parts(kept.picture, reference: kept.reference)
     }
 
     private func put(_ row: AgentProtocol_V1_TranscriptEntry) {

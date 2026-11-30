@@ -82,7 +82,10 @@ public struct DriverLink: Sendable {
                 var first = hello
                 first.sessionID = sessionID
                 try await writer.write(.with { $0.hello = first })
-                if !rows.isEmpty { try await writer.write(.with { $0.entries = .with { $0.entries = rows } }) }
+                // The pictures its rows name, each once, before the first
+                // row naming it; the rows in messages of about 1 MiB.
+                var sent = Set<String>()
+                for message in await Self.messages(for: rows, core: core, sent: &sent) { try await writer.write(message) }
                 try await writer.write(.with { $0.state = state })
                 if let ended {
                     try await writer.write(.with { $0.ended = ended })
@@ -90,10 +93,13 @@ public struct DriverLink: Sendable {
                 }
                 // What changes, and the relay's messages, in one line.
                 let (outgoing, sending) = AsyncStream<AgentProtocol_V1_WrapperMessage>.makeStream()
+                let alreadySent = sent
                 let telling = Task {
+                    var sent = alreadySent
                     for await change in changes {
                         switch change {
-                        case .entry(let row): sending.yield(.with { $0.entries = .with { $0.entries = [row] } })
+                        case .entry(let row):
+                            for message in await Self.messages(for: [row], core: core, sent: &sent) { sending.yield(message) }
                         case .state(let state): sending.yield(.with { $0.state = state })
                         case .sessionID(let id): sending.yield(.with { $0.sessionID = id })
                         case .ended(let why): sending.yield(.with { $0.ended = why })
@@ -141,6 +147,40 @@ public struct DriverLink: Sendable {
         } catch {
             log("the conversation of \(sessionID.isEmpty ? "no session" : sessionID) wasn't returned: \(error)")
         }
+    }
+
+    /// `rows` as messages for the driver: each picture a row names and
+    /// `sent` doesn't hold (a picture the core still keeps) in its pieces
+    /// first, then the rows, in messages of about
+    /// TranscriptDetail.batchLimit bytes (one row alone may be larger).
+    static func messages(for rows: [AgentProtocol_V1_TranscriptEntry], core: AgentCore,
+                         sent: inout Set<String>) async -> [AgentProtocol_V1_WrapperMessage] {
+        var messages: [AgentProtocol_V1_WrapperMessage] = []
+        var batch: [AgentProtocol_V1_TranscriptEntry] = []
+        var size = 0
+        func flush() {
+            guard !batch.isEmpty else { return }
+            let rows = batch
+            messages.append(.with { $0.entries = .with { $0.entries = rows } })
+            batch = []
+            size = 0
+        }
+        for row in rows {
+            let unsent = row.images.filter { !sent.contains(AgentCore.pictureKey($0)) }
+            if !unsent.isEmpty {
+                flush()
+                for reference in unsent {
+                    sent.insert(AgentCore.pictureKey(reference))
+                    for part in await core.parts(of: reference) { messages.append(.with { $0.image = part }) }
+                }
+            }
+            let rowSize = (try? row.serializedBytes() as [UInt8])?.count ?? 0
+            if size > 0, size + rowSize > TranscriptDetail.batchLimit { flush() }
+            batch.append(row)
+            size += rowSize
+        }
+        flush()
+        return messages
     }
 
     private func helloMessage() async -> AgentProtocol_V1_WrapperMessage.OneOf_Message.Hello {

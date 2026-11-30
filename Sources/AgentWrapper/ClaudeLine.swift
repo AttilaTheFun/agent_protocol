@@ -7,16 +7,20 @@ import Foundation
 /// `--include-partial-messages`, a `stream_event` line says as it happens
 /// that a block of the message began (thinking, words, a tool's call),
 /// before the whole message comes; the rows still come from the whole
-/// messages alone.
+/// messages alone. A row's detail (its message, the thinking before it, a
+/// call's input, a result's words and pictures) is the whole lines' too. A
+/// subagent's lines (a parent tool's id) make no rows: its conversation is
+/// its own, as Claude Code's file keeps it on a sidechain.
 public enum ClaudeLine: Sendable, Equatable {
     /// The session began (or resumed): its id and model.
     case started(sessionID: String, model: String)
-    /// Words the agent wrote: a row, by the message's id and the block's
-    /// place in it.
-    case text(id: String, text: String)
-    /// The agent thought (its words are its own, not shown): a whole
-    /// message's thinking block.
-    case thinking
+    /// Words the agent wrote: a row of the message `message` (the wrapper
+    /// numbers its blocks).
+    case text(message: String, text: String)
+    /// The agent thought: a whole message's thinking block, with its words
+    /// (none when redacted). `message` is nil for a subagent's, which is
+    /// its own.
+    case thinking(message: String?, text: String)
     /// A block of the message under way began (a `stream_event`'s
     /// `content_block_start`), before its message is whole.
     case blockStarted(Block)
@@ -25,10 +29,13 @@ public enum ClaudeLine: Sendable, Equatable {
     /// A compaction finished: the tokens the context held before, and
     /// after when Claude Code says (`post_tokens`).
     case compacted(before: Int, after: Int?)
-    /// A tool call began.
-    case toolStarted(id: String, name: String, label: String)
+    /// A tool call began: its row's message (nil for a subagent's call,
+    /// which has none) and its input.
+    case toolStarted(id: String, name: String, label: String, message: String?, input: TranscriptDetail.Input)
     /// A tool call's result came back.
     case toolFinished(id: String)
+    /// What it returned: a row (the agent's own calls' alone).
+    case toolResult(TranscriptDetail.Output)
     /// The turn ended: whether in error, and why.
     case turnEnded(error: String?)
     /// Claude answered a control request of ours (an interrupt): its id,
@@ -67,18 +74,20 @@ public enum ClaudeLine: Sendable, Equatable {
             // the agent's own messages (a subagent's are its own).
             let usage = message["usage"] as? [String: Any] ?? [:]
             let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
-            let measured: [ClaudeLine] = tokens > 0 && (object["parent_tool_use_id"] as? String ?? "").isEmpty ? [.context(used: tokens)] : []
+            let own = (object["parent_tool_use_id"] as? String ?? "").isEmpty
+            let measured: [ClaudeLine] = tokens > 0 && own ? [.context(used: tokens)] : []
             return measured + content.enumerated().compactMap { index, block in
                 switch block["type"] as? String {
                 case "text":
-                    guard let text = block["text"] as? String, !text.isEmpty else { return nil }
-                    return .text(id: "\(messageID)-\(index)", text: text)
-                case "thinking":
-                    return .thinking
+                    guard own, let text = block["text"] as? String, !text.isEmpty else { return nil }
+                    return .text(message: messageID, text: text)
+                case "thinking", "redacted_thinking":
+                    return .thinking(message: own ? messageID : nil, text: block["thinking"] as? String ?? "")
                 case "tool_use":
                     let name = block["name"] as? String ?? "Tool"
-                    return .toolStarted(id: block["id"] as? String ?? "\(messageID)-\(index)", name: name,
-                                        label: label(name, block["input"] as? [String: Any] ?? [:]))
+                    let input = block["input"] as? [String: Any] ?? [:]
+                    return .toolStarted(id: block["id"] as? String ?? "\(messageID)-\(index)", name: name, label: label(name, input),
+                                        message: own ? messageID : nil, input: TranscriptDetail.Input(input))
                 default:
                     return nil
                 }
@@ -102,9 +111,18 @@ public enum ClaudeLine: Sendable, Equatable {
             }
         case "user":
             guard let message = object["message"] as? [String: Any], let content = message["content"] as? [[String: Any]] else { return [] }
-            return content.compactMap { block in
-                guard block["type"] as? String == "tool_result", let id = block["tool_use_id"] as? String else { return nil }
-                return .toolFinished(id: id)
+            let results = content.filter { $0["type"] as? String == "tool_result" && $0["tool_use_id"] is String }
+            let own = (object["parent_tool_use_id"] as? String ?? "").isEmpty
+            let uuid = object["uuid"] as? String ?? ""
+            return results.flatMap { block -> [ClaudeLine] in
+                let id = block["tool_use_id"] as? String ?? ""
+                guard own else { return [.toolFinished(id: id)] }
+                // Its row by the line's uuid, as Claude Code's file has it,
+                // when the line is this result's alone.
+                let (text, pictures) = TranscriptDetail.content(block["content"])
+                let output = TranscriptDetail.Output(id: results.count == 1 && !uuid.isEmpty ? uuid : "result-" + id, toolUseID: id,
+                                                     text: text, isError: block["is_error"] as? Bool ?? false, pictures: pictures)
+                return [.toolFinished(id: id), .toolResult(output)]
             }
         case "control_response":
             // {"type":"control_response","response":{"subtype":"success"|"error","request_id":…,"error"?:…}}

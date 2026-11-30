@@ -38,7 +38,8 @@ final class AgentCoreTests: XCTestCase {
             return answers == 2 && !busy
         }
         let words = await agent.entries.map { "\($0.role == .user ? "user" : "agent"): \($0.text.isEmpty ? $0.activities.joined() : $0.text)" }
-        XCTAssertEqual(words, ["user: first", "agent: Bash: true", "agent: echo: first", "user: second", "agent: Bash: true", "agent: echo: second"])
+        XCTAssertEqual(words, ["user: first", "agent: Bash: true", "agent: ", "agent: echo: first",
+                               "user: second", "agent: Bash: true", "agent: ", "agent: echo: second"], "each call's result a row of its own")
         let session = await agent.sessionID
         XCTAssertEqual(session, "fake-session")
         let state = await agent.state

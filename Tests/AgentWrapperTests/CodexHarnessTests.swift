@@ -117,7 +117,7 @@ final class CodexHarnessTests: XCTestCase {
         XCTAssertEqual(states, ["busy", "thinking", "busy", "responding", "tool Bash: ls", "busy", "responding", "idle"])
         let rows = Self.words(await run.core.entries)
         XCTAssertEqual(rows,
-                       ["user: list the files", "agent: I'll list them.", "agent: Bash: ls", "agent: Two files."])
+                       ["user: list the files", "agent: I'll list them.", "agent: Bash: ls", "agent: a\nb\n", "agent: Two files."])
         let state = await run.core.state
         XCTAssertEqual(state.model, "gpt-6.1-sol", "the model thread/start says")
         XCTAssertEqual(state.contextUsed, 12345)
@@ -337,7 +337,7 @@ final class CodexHarnessTests: XCTestCase {
         XCTAssertFalse(state.busy)
         XCTAssertEqual(try run.sent("thread/compact/start").count, 1)
         let rows = Self.words(await run.core.entries)
-        XCTAssertEqual(rows.count, 4, "no row for the command")
+        XCTAssertEqual(rows.count, 5, "no row for the command")
         await run.core.stop(grace: .milliseconds(200))
     }
 
@@ -387,5 +387,50 @@ final class CodexHarnessTests: XCTestCase {
         defer { timeout.cancel() }
         let request = await wait.value
         return try XCTUnwrap(request, "no approval came")
+    }
+
+    /// Codex's items, recorded from codex-cli's app server: its reasoning
+    /// on the next row, a command's output, an MCP tool's words and
+    /// picture, a picture it looked at, each row of a run under its first
+    /// item's id.
+    func testCodexsRowsCarryTheirDetail() async throws {
+        let shot = FileManager.default.temporaryDirectory.appendingPathComponent("codex-shot-\(UUID().uuidString.prefix(6)).png")
+        try XCTUnwrap(Data(base64Encoded: TranscriptDetailTests.png)).write(to: shot)
+        defer { try? FileManager.default.removeItem(at: shot) }
+        let turn = [
+            #"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"inProgress","error":null}}}"#,
+            #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"reasoning","id":"r1","summary":[],"content":[]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"reasoning","id":"r1","summary":["**Listing**","The files first."],"content":[]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"msg_1","text":"I'll list them.","phase":"commentary"}}}"#,
+            #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/work","status":"inProgress","commandActions":[]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/work","status":"failed","exitCode":2,"aggregatedOutput":"ls: no such file\n"}}}"#,
+            #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"mcpToolCall","id":"m1","server":"nimbus","tool":"screenshot","status":"inProgress","arguments":{"id":"vm-1"}}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"mcpToolCall","id":"m1","server":"nimbus","tool":"screenshot","status":"completed","arguments":{"id":"vm-1"},"result":{"content":[{"type":"text","text":"Taken."},{"type":"image","data":"\#(TranscriptDetailTests.png)","mimeType":"image/png"}]}}}}"#,
+            #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"imageView","id":"v1","path":"\#(shot.path)"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"imageView","id":"v1","path":"\#(shot.path)"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"msg_2","text":"Done.","phase":"final_answer"}}}"#,
+            #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
+        ]
+        let run = try await run([turn])
+        await run.core.send(id: "q1", text: "list the files")
+        _ = await states(of: run)
+        let rows = await run.core.entries
+        await run.core.stop(grace: .milliseconds(200))
+        XCTAssertEqual(rows.map(\.id), ["q1", "msg_1", "c1", "result-c1", "m1", "result-m1", "v1", "result-v1", "msg_2"])
+        XCTAssertEqual(rows.map(\.messageID), ["", "msg_1", "msg_1", "", "m1", "", "v1", "", "msg_2"],
+                       "a run of items until a result: one message")
+        XCTAssertEqual(rows[1].thinking, "**Listing**\n\nThe files first.", "its reasoning, on the next row")
+        XCTAssertEqual(rows[2].toolUse.inputJson, #"{"command":"ls","cwd":"/work"}"#)
+        XCTAssertEqual(rows[3].toolResult.text, "ls: no such file\n")
+        XCTAssertTrue(rows[3].toolResult.isError, "it failed")
+        XCTAssertEqual(rows[4].toolUse.name, "screenshot")
+        XCTAssertEqual(rows[4].toolUse.inputJson, #"{"id":"vm-1"}"#)
+        XCTAssertEqual(rows[5].text, "Taken.")
+        XCTAssertEqual(rows[5].images.map(\.digest), [TranscriptDetailTests.pngDigest])
+        XCTAssertEqual(rows[6].activities, ["View image: \(shot.lastPathComponent)"])
+        XCTAssertEqual(rows[7].images.map(\.digest), [TranscriptDetailTests.pngDigest], "the file's bytes")
+        XCTAssertEqual(rows[7].images.map(\.name), [shot.lastPathComponent])
+        let parts = await run.core.parts(of: rows[7].images[0])
+        XCTAssertEqual(parts.first?.data, Data(base64Encoded: TranscriptDetailTests.png))
     }
 }
