@@ -238,6 +238,32 @@ final class CodexHarnessTests: XCTestCase {
         await run.core.stop(grace: .milliseconds(200))
     }
 
+    /// Skipping permissions (every container session, and native ones
+    /// started so): Codex runs with approval `never` and its sandbox, and
+    /// an approval it asks anyway is declined here, never relayed. Its
+    /// questions still go to the driver.
+    func testSkippingPermissionsRelaysNoApproval() async throws {
+        let relay = MCPRelay(hasDriver: true, asksPermission: false)
+        let driver = await relay.driverConnected()
+        let run = try await run([[
+            #"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"inProgress"}}}"#,
+            #"{"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"c1","command":"rm -rf build","startedAtMs":1}}"#,
+            #"{"id":1,"method":"item/tool/requestUserInput","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"q1","questions":[{"id":"which","header":"Which","question":"Which one?","options":[]}]}}"#,
+            #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
+        ]], skipPermissions: true, relay: relay)
+        await run.core.send(id: "m1", text: "go")
+        let request = try await Self.approval(from: driver)
+        XCTAssertEqual(request.tool, "AskUserQuestion", "the question, not the command, reaches the driver")
+        let declined = try XCTUnwrap(run.sent().first { $0["id"] as? Int == 0 && $0["method"] == nil })
+        XCTAssertEqual((declined["result"] as? [String: Any])?["decision"] as? String, "decline")
+        await relay.take(AgentProtocol_V1_Approval.with { $0.requestID = request.id; $0.allow = false })
+        _ = await states(of: run)
+        let thread = try XCTUnwrap(run.sent("thread/start").first?["params"] as? [String: Any])
+        XCTAssertEqual(thread["approvalPolicy"] as? String, "never")
+        XCTAssertEqual(thread["sandbox"] as? String, "workspace-write", "full access only in a container")
+        await run.core.stop(grace: .milliseconds(200))
+    }
+
     /// With no driver, an approval is declined at once, not left hanging.
     func testAnApprovalWithNoDriverIsDeclined() async throws {
         let run = try await run([[

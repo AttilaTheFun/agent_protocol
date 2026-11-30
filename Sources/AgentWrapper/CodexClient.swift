@@ -214,6 +214,14 @@ struct CodexClient: Sendable {
                 replied(request, thread: thread, turn: turn, model: model, error: error, events: &events, lines: &lines)
             case .approval(let rpcID, let approval):
                 asked[rpcID] = .approval(method: approval.method)
+                guard settings.approvalPolicy != "never" else {
+                    // The agent acts without asking (the session skips
+                    // permissions): Codex shouldn't ask, and one it asks
+                    // anyway isn't the driver's to answer. Declined.
+                    lines += answer(rpcID, .deny("This agent skips permissions."))
+                    events.append(.notice("declined Codex's \(approval.method) (\(approval.summary)): the agent skips permissions"))
+                    continue
+                }
                 var summary = approval.summary, input = approval.inputJSON
                 if approval.tool == "Edit", let item = items[approval.item] {
                     // Its changes, as its item began.
