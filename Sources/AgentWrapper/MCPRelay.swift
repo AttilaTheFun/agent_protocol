@@ -106,11 +106,16 @@ public actor MCPRelay {
 
     private var forwarded: [String: Forwarded] = [:]
 
-    /// An `approve` call, until the driver answers it.
+    /// An `approve` call, or a harness's own approval (`ask`), until the
+    /// driver answers it.
     private struct Asking {
         let order: Int
+        /// The MCP connection and JSON-RPC id an `approve` call came on
+        /// ("" for a harness's own).
         let client: String
         let rpcID: String
+        /// A harness's own approval: where its answer goes.
+        var harness: (@Sendable (Decision) -> Void)?
         /// The tool's input as asked, a JSON object.
         let inputJSON: String
         let request: AgentProtocol_V1_ApprovalRequest
@@ -300,7 +305,7 @@ public actor MCPRelay {
         }
         order += 1
         let id = UUID().uuidString.lowercased()
-        var entry = Asking(order: order, client: client, rpcID: rpcID, inputJSON: inputJSON, request: .with {
+        var entry = Asking(order: order, client: client, rpcID: rpcID, harness: nil, inputJSON: inputJSON, request: .with {
             $0.id = id
             $0.tool = tool
             $0.summary = Self.summary(input)
@@ -347,12 +352,17 @@ public actor MCPRelay {
     public func take(_ approval: AgentProtocol_V1_Approval) {
         guard let entry = asking.removeValue(forKey: approval.requestID) else { return }
         for task in entry.tasks { task.cancel() }
+        let given = approval.updatedInputJson
+        let valid = !given.isEmpty && JSONText.object(given) != nil
+        if let harness = entry.harness {
+            return harness(approval.allow ? .allow(updatedInputJSON: valid ? given : "")
+                                          : .deny(approval.reason.isEmpty ? "The user denied this." : approval.reason))
+        }
         guard approval.allow else {
             return answer(client: entry.client, rpcID: entry.rpcID,
                           decision: Self.deny(approval.reason.isEmpty ? "The user denied this." : approval.reason))
         }
-        let given = approval.updatedInputJson
-        let updated = !given.isEmpty && JSONText.object(given) != nil ? given : entry.inputJSON
+        let updated = valid ? given : entry.inputJSON
         answer(client: entry.client, rpcID: entry.rpcID, decision: #"{"behavior":"allow","updatedInput":\#(updated)}"#)
     }
 
@@ -371,6 +381,7 @@ public actor MCPRelay {
             // out before it was connected, or nothing was asked yet).
             "The driver didn't answer this permission request in \(waited), and hasn't answered this agent's MCP server at all, so the call is denied: go on without it, or ask again later."
         }
+        if let harness = entry.harness { return harness(.deny(message)) }
         answer(client: entry.client, rpcID: entry.rpcID, decision: Self.deny(message))
     }
 
@@ -379,6 +390,52 @@ public actor MCPRelay {
         guard let entry = asking.removeValue(forKey: id) else { return }
         for task in entry.tasks { task.cancel() }
         if entry.sentOn != nil, let link { link.continuation.yield(.with { $0.approvalWithdrawn = id }) }
+    }
+
+    // MARK: - A harness's own approvals
+
+    /// The answer to a harness's own approval (`ask`).
+    public enum Decision: Sendable, Equatable {
+        /// Allowed: with the driver's input when it gave one (an
+        /// AskUserQuestion's answers), else "".
+        case allow(updatedInputJSON: String)
+        /// Denied, and why.
+        case deny(String)
+    }
+
+    /// A harness's own approval, as Codex asks over its app server (not
+    /// MCP): asked of the driver as an `approve` call is, by `id`, and
+    /// answered by `answer` once (the driver's Approval; denied at the
+    /// deadline, or at once when there is no driver that can answer). Sent
+    /// again on each new connection, as an `approve` call is.
+    public func ask(id: String, tool: String, summary: String, inputJSON: String, toolUseID: String,
+                    answer: @escaping @Sendable (Decision) -> Void) {
+        guard hasDriver else {
+            return answer(.deny("This agent has no driver to ask for permission (AGENT_DRIVER_URL), so the call is denied."))
+        }
+        guard driverServesMCP != false else { return answer(.deny(Self.cantApprove)) }
+        guard asking[id] == nil else { return }
+        order += 1
+        var entry = Asking(order: order, client: "", rpcID: "", harness: answer, inputJSON: inputJSON, request: .with {
+            $0.id = id
+            $0.tool = tool
+            $0.summary = summary
+            $0.inputJson = inputJSON
+            $0.toolUseID = toolUseID
+        })
+        let deadline = timing.approvalDeadline
+        entry.tasks.append(Task { [weak self] in
+            try? await Task.sleep(for: deadline)
+            if !Task.isCancelled { await self?.deny(id, unsupported: false) }
+        })
+        asking[id] = entry
+        sendApproval(id)
+    }
+
+    /// A harness's own approval it no longer waits on (Codex resolved it,
+    /// or its turn ended): the driver told, nothing answered.
+    public func withdraw(asked id: String) {
+        withdraw(id)
     }
 
     /// A wait in words: "15 s", "25 minutes".

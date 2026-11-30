@@ -41,7 +41,10 @@ let package = Package(
                                .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport")],
                 swiftSettings: strict),
         .executableTarget(name: "AgentWrapperMain", dependencies: ["AgentWrapper"], swiftSettings: strict),
-        .testTarget(name: "AgentWrapperTests", dependencies: ["AgentWrapper", "AgentProtocol"], swiftSettings: strict),
+        .testTarget(name: "AgentWrapperTests", dependencies: ["AgentWrapper", "AgentProtocol", "FakeCodex"], swiftSettings: strict),
+        // A stand-in for `codex app-server`, played from a recording, for
+        // the wrapper's tests (built with them, run as Codex).
+        .executableTarget(name: "FakeCodex", path: "Tests/FakeCodex", swiftSettings: strict),
         // The container's network (docs/retiring-multipass.md, section 2):
         // its sockets and netlink in C, DNS and joined connections shared
         // with agent-proxy (AgentNet), and agent-network itself.

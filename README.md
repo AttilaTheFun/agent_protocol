@@ -93,10 +93,52 @@ AGENT_DRIVER_URL=http://127.0.0.1:7434 agent-wrapper --agent <uuid> --dispatcher
     --harness claude --cwd ~/Developer/project --title "A task" --prompt "Start here"
 ```
 
-It runs the harness (Claude Code in print mode, stream JSON both ways),
-sends its first prompt, and takes later messages from its driver. It ends
-when the agent does. `AGENT_WRAPPER_CLAUDE` stands in for `claude`, as
-the tests' stand-in does.
+It runs the harness (Claude Code in print mode, stream JSON both ways; or
+Codex's app server with `--harness codex`), sends its first prompt, and
+takes later messages from its driver. It ends when the agent does.
+`AGENT_WRAPPER_CLAUDE` stands in for `claude` and `AGENT_WRAPPER_CODEX` for
+`codex`, as the tests' stand-ins do.
+
+**Codex** runs as Visor's server ran it (CodexAppServerProcess):
+`codex app-server -c features.default_mode_request_user_input=true -c
+suppress_unstable_features_warning=true`, plus the MCP server "visor" as
+`-c mcp_servers.visor.…` (the same `agent-wrapper mcp`, no `approve`),
+speaking JSON-RPC a line on stdio:
+- `initialize` (experimental API on, for its questions), then a thread at
+  once: `thread/start`, or `thread/resume` of `resume_session_id`. The
+  thread's id is the session's. The model goes on the thread and each
+  turn, the effort on each turn. When the agent acts, the thread's
+  `approvalPolicy` is `never`; when it asks, `on-request`. Its sandbox is
+  `danger-full-access` only when it acts in a container
+  (`AGENT_IN_CONTAINER=1` or `VISOR_IN_CONTAINER=1`, else Docker's or
+  Podman's marker), otherwise Codex's `workspace-write`.
+- Each message is a `turn/start`; one sent while a turn runs waits for it,
+  as Claude's do. The driver's interrupt is `turn/interrupt` (sent once the
+  turn has its id). A turn Codex starts itself (its goal's, a review) is
+  followed as one asked for.
+- Its items make the same rows and state as Claude's: the agent's message
+  whole (`item/completed`) a row, its deltas `responding`; reasoning
+  `thinking`; a command (`Bash: …`), a file change (`Edit: …`), an MCP
+  tool, a subagent (`Agent: …`) a row of its label and a tool under way
+  until its item completes; subagents in `subagents`; the last request's
+  tokens and the model's window in `context_used` and `context_limit`, and
+  a compaction in `context_compacted`. A subagent's thread's lines are its
+  own. An error Codex says it will retry isn't one yet.
+- Its approvals (`item/commandExecution/requestApproval`,
+  `item/fileChange/requestApproval`, and the older `execCommandApproval`
+  and `applyPatchApproval`) go to the driver as `ApprovalRequest`s (tool
+  `Bash` or `Edit`, the command or the files, the item's id as
+  `tool_use_id`) through the same relay as Claude's, with the same
+  deadline and resending; the answer goes back as `accept` or `decline`
+  (`approved` or `denied`). Its questions (`item/tool/requestUserInput`)
+  go as an `AskUserQuestion`, whose answers come back by each question's
+  id. One Codex resolves itself, or whose turn ends, is withdrawn. Its other
+  requests are declined.
+- `/goal …`, `/compact` and `/review …` are Codex's own requests, not
+  turns, as in Visor.
+- Not yet for Codex: moving its conversation between computers
+  (`Conversation`, `ReturnConversation` are Claude's), and anything the
+  protocol has no field for (rate limits, the goal, notices).
 
 **A session moved to a runner** comes as a job with `resume_session_id` and
 `sources`. Before the harness starts, the wrapper:
@@ -370,9 +412,9 @@ session works in there; refusing any place outside those three, as Visor
 refuses them coming down). Answer with how many files it took. The agent's
 `ended` follows on `Connect`.
 
-Not yet: Codex and OpenRouter, model changes, and the AgentWrapper
-service. Its harnesses
-will come from Visor's agent code (visor_agent).
+Not yet: model changes, and the AgentWrapper
+service. Its harnesses come from Visor's agent code (visor_agent):
+Claude's, and Codex's (CodexAppServerProcess, CodexOutput).
 
 ## Licence
 

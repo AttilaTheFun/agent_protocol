@@ -9,11 +9,31 @@ public struct HarnessLaunch: Sendable, Equatable {
     public var arguments: [String]
     /// Added to the harness's environment (the wrapper's, less its token).
     public var environment: [String: String]
+    /// For Codex's app server (`codex`): how its thread is started. Nil for
+    /// a harness speaking Claude Code's stream JSON.
+    public var codex: Codex?
 
-    public init(executable: String, arguments: [String], environment: [String: String] = [:]) {
+    public init(executable: String, arguments: [String], environment: [String: String] = [:], codex: Codex? = nil) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
+        self.codex = codex
+    }
+
+    /// How Codex's thread is started (thread/start, thread/resume).
+    public struct Codex: Sendable, Equatable {
+        /// "never" when the agent acts; "on-request" when it asks, so
+        /// Codex asks before it leaves its sandbox, and the driver answers.
+        public var approvalPolicy: String
+        /// "danger-full-access" only when the agent acts in a container
+        /// (the container being the boundary); else Codex's own
+        /// "workspace-write" sandbox, as Visor starts Codex.
+        public var sandbox: String
+
+        public init(approvalPolicy: String, sandbox: String) {
+            self.approvalPolicy = approvalPolicy
+            self.sandbox = sandbox
+        }
     }
 
     /// The agent's MCP server, "visor": `command mcp` (agent-wrapper's own
@@ -84,10 +104,52 @@ public struct HarnessLaunch: Sendable, Equatable {
         return HarnessLaunch(executable: executable, arguments: arguments, environment: environment)
     }
 
+    /// Codex's app server, `codex app-server`, JSON-RPC a line on stdio, as
+    /// Visor's CodexAppServerProcess starts it: with Codex's questions to
+    /// the user (CodexClient.questionArguments) and, with `mcp`, the MCP
+    /// server "visor" (`-c mcp_servers.visor.…`, nothing secret, and
+    /// AGENT_MCP_SOCKET in its environment too). The model, the effort and
+    /// a resumed thread are the thread's and its turns' (CodexClient), not
+    /// flags. Its sandbox is full access only when it acts in a container
+    /// (`contained`). `program` overrides where `codex` is (a test's
+    /// stand-in).
+    public static func codex(_ spec: AgentProtocol_V1_AgentSpec, program: String? = nil, mcp: MCP? = nil,
+                             contained: Bool = inContainer(),
+                             path: String? = ProcessInfo.processInfo.environment["PATH"]) throws(Problem) -> HarnessLaunch {
+        guard let executable = program ?? locate("codex", path: path) else { throw .notFound("codex") }
+        var arguments = ["app-server"] + CodexClient.questionArguments
+        var environment: [String: String] = [:]
+        if let mcp {
+            arguments += ["-c", "mcp_servers.visor.command=\(toml(mcp.command))",
+                          "-c", "mcp_servers.visor.args=[\(toml("mcp"))]",
+                          "-c", "mcp_servers.visor.env={\(mcpSocketVariable)=\(toml(mcp.socket))}"]
+            environment[mcpSocketVariable] = mcp.socket
+        }
+        let settings = Codex(approvalPolicy: spec.skipPermissions ? "never" : "on-request",
+                             sandbox: spec.skipPermissions && contained ? "danger-full-access" : "workspace-write")
+        return HarnessLaunch(executable: executable, arguments: arguments, environment: environment, codex: settings)
+    }
+
+    /// Whether the wrapper runs in a container: said by whoever started it
+    /// (AGENT_IN_CONTAINER, or VISOR_IN_CONTAINER as Visor's runners say
+    /// it, "1" for yes), else the marker Docker or Podman leave. Apple's
+    /// container leaves none, so its runners are to say.
+    public static func inContainer(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        if let said = environment["AGENT_IN_CONTAINER"] ?? environment["VISOR_IN_CONTAINER"] { return said == "1" }
+        return FileManager.default.fileExists(atPath: "/.dockerenv") || FileManager.default.fileExists(atPath: "/run/.containerenv")
+    }
+
+    /// A TOML basic string.
+    static func toml(_ value: String) -> String {
+        "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
     /// The launch for `spec`'s harness ("claude" when it names none).
-    public static func `for`(_ spec: AgentProtocol_V1_AgentSpec, claudeProgram: String? = nil, mcp: MCP? = nil) throws(Problem) -> HarnessLaunch {
+    public static func `for`(_ spec: AgentProtocol_V1_AgentSpec, claudeProgram: String? = nil, codexProgram: String? = nil,
+                             mcp: MCP? = nil) throws(Problem) -> HarnessLaunch {
         switch spec.harness {
         case "claude", "": try claude(spec, program: claudeProgram, mcp: mcp)
+        case "codex": try codex(spec, program: codexProgram, mcp: mcp)
         case "echo": .echo
         default: throw .unsupported(spec.harness)
         }
