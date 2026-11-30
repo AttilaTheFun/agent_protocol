@@ -17,15 +17,15 @@ final class CodexHarnessTests: XCTestCase {
         #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"reasoning","id":"r1","summary":[],"content":[]}}}"#,
         #"{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"r1","delta":"Listing"}}"#,
         #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"reasoning","id":"r1","summary":["Listing"],"content":[]}}}"#,
-        #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"m1","delta":"I'll list"}}"#,
-        #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"m1","delta":" them."}}"#,
-        #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"m1","text":"I'll list them.","phase":"commentary"}}}"#,
+        #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"msg_1","delta":"I'll list"}}"#,
+        #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"msg_1","delta":" them."}}"#,
+        #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"msg_1","text":"I'll list them.","phase":"commentary"}}}"#,
         #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/work","status":"inProgress","commandActions":[]}}}"#,
         #"{"method":"item/commandExecution/outputDelta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"c1","delta":"a\nb\n"}}"#,
         #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"commandExecution","id":"c1","command":"ls","cwd":"/work","status":"completed","exitCode":0,"aggregatedOutput":"a\nb\n"}}}"#,
         #"{"method":"thread/tokenUsage/updated","params":{"threadId":"$THREAD","turnId":"$TURN","tokenUsage":{"last":{"inputTokens":12000,"cachedInputTokens":9000,"outputTokens":345,"reasoningOutputTokens":40,"totalTokens":12345},"total":{"inputTokens":12000,"cachedInputTokens":9000,"outputTokens":345,"reasoningOutputTokens":40,"totalTokens":12345},"modelContextWindow":272000}}}"#,
-        #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"m2","delta":"Two files."}}"#,
-        #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"m2","text":"Two files.","phase":"final_answer"}}}"#,
+        #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"msg_2","delta":"Two files."}}"#,
+        #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"msg_2","text":"Two files.","phase":"final_answer"}}}"#,
         #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
     ]
 
@@ -257,9 +257,9 @@ final class CodexHarnessTests: XCTestCase {
     func testAnInterruptAndAMessageWaiting() async throws {
         let run = try await run([
             [#"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"inProgress"}}}"#,
-             #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"m1","delta":"Working"}}"#,
+             #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"msg_1","delta":"Working"}}"#,
              #"{"hang":true}"#],
-            [#"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"m2","text":"Next."}}}"#,
+            [#"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"msg_2","text":"Next."}}}"#,
              #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#],
         ])
         await run.core.send(id: "m1", text: "slow")
