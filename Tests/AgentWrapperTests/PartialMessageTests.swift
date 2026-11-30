@@ -95,7 +95,7 @@ final class PartialMessageTests: XCTestCase {
         let (states, rows) = try await turn(of: Self.recorded)
         XCTAssertEqual(states, ["busy", "thinking", "responding", "tool Bash", "tool Bash: ls", "busy", "responding", "idle"])
         let words = rows.map { "\($0.role == .user ? "user" : "agent"): \($0.text.isEmpty ? $0.activities.joined() : $0.text)" }
-        XCTAssertEqual(words, ["user: list the files", "agent: I'll list them.", "agent: Bash: ls", "agent: Two files."])
+        XCTAssertEqual(words, ["user: list the files", "agent: I'll list them.", "agent: Bash: ls", "agent: a\nb", "agent: Two files."])
     }
 
     /// The rows come from the whole messages alone: the same turn without

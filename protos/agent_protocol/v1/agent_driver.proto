@@ -108,7 +108,8 @@ message WrapperHello {
 message WrapperMessage {
   oneof message {
     WrapperHello hello = 1;
-    // New or changed rows, in order.
+    // New or changed rows, in order: many (a connection's first) in
+    // several messages of about 1 MiB at most.
     Entries entries = 2;
     EphemeralState state = 3;
     ApprovalRequest approval = 4;
@@ -123,7 +124,28 @@ message WrapperMessage {
     // An ApprovalRequest's id the agent no longer waits on (it gave up on
     // the call): its prompt can be withdrawn, and no Approval is needed.
     string approval_withdrawn = 8;
+    // A piece of a picture a row names (TranscriptEntry.images), before
+    // the row: a driver keeps the bytes by their digest. A wrapper sends
+    // each picture once on each connection, before the first row on it
+    // that names it.
+    ImagePart image = 9;
   }
+}
+
+// A picture's bytes, or a piece of them: pieces of at most 1 MiB, in
+// order, so a message stays well inside gRPC's 4 MiB. A picture is whole
+// when offset plus the piece's length is its size. Pictures over 24 MiB
+// aren't sent (nor named by a row).
+message ImagePart {
+  // ImageReference's: the whole picture's SHA-256 (64 lowercase hex
+  // digits), media type, size in bytes and name.
+  string digest = 1;
+  string media_type = 2;
+  int64 size = 3;
+  string name = 4;
+  // Where this piece begins in the picture's bytes.
+  int64 offset = 5;
+  bytes data = 6;
 }
 
 // A JSON-RPC message from the agent's MCP client (Claude's), as it sent

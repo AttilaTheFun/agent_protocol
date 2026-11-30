@@ -56,6 +56,69 @@ message TranscriptEntry {
   // A tool result's tool.
   string tool_name = 5;
   google.protobuf.Timestamp time = 6;
+
+  // What follows is the harness's log in full, for a driver that builds
+  // its rows as it would from the log itself (Visor's from Claude's file).
+  // `text`, `activities` and `tool_name` above say the same in short for
+  // one that doesn't. None of it is set by a wrapper older than 0.10.0.
+
+  // The harness's message this row is a block of: an assistant row's
+  // (Claude's message id; Codex's run of items between two results), so a
+  // driver can put a message's rows back together, in the order they came.
+  // Empty for a user's row and a tool's result.
+  string message_id = 7;
+  // What the agent thought just before this row's words or call, in the
+  // same message: Claude's thinking blocks, Codex's reasoning (its
+  // summary), joined by blank lines. At most 16,384 characters (cut off
+  // after). Empty when it didn't think first, or its thinking was redacted.
+  string thinking = 8;
+  // The call this row makes (an assistant row whose activities name it).
+  ToolUse tool_use = 9;
+  // What a call returned: a ROLE_TOOL row, `tool_name` "tool_result".
+  ToolResult tool_result = 10;
+  // The pictures this row carries (a tool's result's), by reference: each
+  // one's bytes go up as WrapperMessage.image before the first row that
+  // names it, on each connection.
+  repeated ImageReference images = 11;
+}
+
+// A tool call, as the harness made it.
+message ToolUse {
+  // The harness's id for the call (Claude's `toolu_…`; Codex's item's).
+  string id = 1;
+  string name = 2;
+  // Its input, as a JSON object. At most 16 KiB: past that, its longest
+  // strings are cut (to 1,024 characters, then 128, each ending "…"), so it
+  // stays JSON; `{}` if even that is too long.
+  string input_json = 3;
+  // Whether input_json was cut.
+  bool input_shortened = 4;
+}
+
+// What a tool call returned.
+message ToolResult {
+  // The call's id (ToolUse.id).
+  string tool_use_id = 1;
+  // Its words: at most 4,000 characters (the row's own `text` holds the
+  // first 400, which is what a transcript shows).
+  string text = 2;
+  bool is_error = 3;
+  // Whether `text` was cut, and the whole's size in UTF-8 bytes.
+  bool truncated = 4;
+  int64 size = 5;
+}
+
+// A picture, by its bytes' SHA-256: what a row carries of it.
+message ImageReference {
+  // The bytes' SHA-256, as 64 lowercase hex digits.
+  string digest = 1;
+  // "image/png", "image/jpeg", …, as the harness said.
+  string media_type = 2;
+  // Its size in bytes.
+  int64 size = 3;
+  // The name of the file it was read from (a Read call's file's last
+  // part), when there was one: a driver may keep it under that name.
+  string name = 4;
 }
 
 // A tool call under way.

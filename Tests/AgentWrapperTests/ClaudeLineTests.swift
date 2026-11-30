@@ -9,9 +9,10 @@ final class ClaudeLineTests: XCTestCase {
         XCTAssertEqual(ClaudeLine.read(#"{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus"}"#),
                        [.started(sessionID: "s1", model: "claude-opus")])
         XCTAssertEqual(ClaudeLine.read(#"{"type":"assistant","message":{"id":"m","content":[{"type":"thinking","thinking":"…"},{"type":"text","text":"Hi"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls -la"}}]}}"#),
-                       [.thinking, .text(id: "m-1", text: "Hi"), .toolStarted(id: "t1", name: "Bash", label: "Bash: ls -la")])
-        XCTAssertEqual(ClaudeLine.read(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}"#),
-                       [.toolFinished(id: "t1")])
+                       [.thinking(message: "m", text: "…"), .text(message: "m", text: "Hi"),
+                        .toolStarted(id: "t1", name: "Bash", label: "Bash: ls -la", message: "m", input: .init(json: #"{"command":"ls -la"}"#))])
+        XCTAssertEqual(ClaudeLine.read(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]},"uuid":"u1"}"#),
+                       [.toolFinished(id: "t1"), .toolResult(.init(id: "u1", toolUseID: "t1", text: "x", isError: false))])
         XCTAssertEqual(ClaudeLine.read(#"{"type":"result","subtype":"success","is_error":false,"result":"Hi"}"#), [.turnEnded(error: nil)])
         XCTAssertEqual(ClaudeLine.read(#"{"type":"result","subtype":"error_max_turns","is_error":true}"#), [.turnEnded(error: "error_max_turns")])
     }
@@ -49,7 +50,7 @@ final class ClaudeLineTests: XCTestCase {
     func testARequestsTokensAreTheContextAndACompactionSaysWhatItHeld() {
         let assistant = #"{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"ok"}],"#
             + #""usage":{"input_tokens":4,"cache_creation_input_tokens":96,"cache_read_input_tokens":917400}}}"#
-        XCTAssertEqual(ClaudeLine.read(assistant), [.context(used: 917_500), .text(id: "m-0", text: "ok")])
+        XCTAssertEqual(ClaudeLine.read(assistant), [.context(used: 917_500), .text(message: "m", text: "ok")])
         let subagent = #"{"type":"assistant","parent_tool_use_id":"toolu_task","message":{"id":"s","content":[],"usage":{"input_tokens":5}}}"#
         XCTAssertEqual(ClaudeLine.read(subagent), [], "a subagent's context is its own")
         let boundary = #"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":918000,"post_tokens":15784}}"#

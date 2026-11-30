@@ -83,31 +83,92 @@ public nonisolated struct AgentProtocol_V1_AgentSpec: Sendable {
 }
 
 /// A row of the conversation, as the harness's log has it.
-public nonisolated struct AgentProtocol_V1_TranscriptEntry: Sendable {
+public nonisolated struct AgentProtocol_V1_TranscriptEntry: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: String = String()
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
-  public var role: AgentProtocol_V1_TranscriptEntry.Role = .unspecified
+  public var role: AgentProtocol_V1_TranscriptEntry.Role {
+    get {_storage._role}
+    set {_uniqueStorage()._role = newValue}
+  }
 
-  public var text: String = String()
+  public var text: String {
+    get {_storage._text}
+    set {_uniqueStorage()._text = newValue}
+  }
 
   /// A turn's tool calls, as short labels ("Bash: ls").
-  public var activities: [String] = []
+  public var activities: [String] {
+    get {_storage._activities}
+    set {_uniqueStorage()._activities = newValue}
+  }
 
   /// A tool result's tool.
-  public var toolName: String = String()
+  public var toolName: String {
+    get {_storage._toolName}
+    set {_uniqueStorage()._toolName = newValue}
+  }
 
   public var time: SwiftProtobuf.Google_Protobuf_Timestamp {
-    get {_time ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
-    set {_time = newValue}
+    get {_storage._time ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_uniqueStorage()._time = newValue}
   }
   /// Returns true if `time` has been explicitly set.
-  public var hasTime: Bool {self._time != nil}
+  public var hasTime: Bool {_storage._time != nil}
   /// Clears the value of `time`. Subsequent reads from it will return its default value.
-  public mutating func clearTime() {self._time = nil}
+  public mutating func clearTime() {_uniqueStorage()._time = nil}
+
+  /// The harness's message this row is a block of: an assistant row's
+  /// (Claude's message id; Codex's run of items between two results), so a
+  /// driver can put a message's rows back together, in the order they came.
+  /// Empty for a user's row and a tool's result.
+  public var messageID: String {
+    get {_storage._messageID}
+    set {_uniqueStorage()._messageID = newValue}
+  }
+
+  /// What the agent thought just before this row's words or call, in the
+  /// same message: Claude's thinking blocks, Codex's reasoning (its
+  /// summary), joined by blank lines. At most 16,384 characters (cut off
+  /// after). Empty when it didn't think first, or its thinking was redacted.
+  public var thinking: String {
+    get {_storage._thinking}
+    set {_uniqueStorage()._thinking = newValue}
+  }
+
+  /// The call this row makes (an assistant row whose activities name it).
+  public var toolUse: AgentProtocol_V1_ToolUse {
+    get {_storage._toolUse ?? AgentProtocol_V1_ToolUse()}
+    set {_uniqueStorage()._toolUse = newValue}
+  }
+  /// Returns true if `toolUse` has been explicitly set.
+  public var hasToolUse: Bool {_storage._toolUse != nil}
+  /// Clears the value of `toolUse`. Subsequent reads from it will return its default value.
+  public mutating func clearToolUse() {_uniqueStorage()._toolUse = nil}
+
+  /// What a call returned: a ROLE_TOOL row, `tool_name` "tool_result".
+  public var toolResult: AgentProtocol_V1_ToolResult {
+    get {_storage._toolResult ?? AgentProtocol_V1_ToolResult()}
+    set {_uniqueStorage()._toolResult = newValue}
+  }
+  /// Returns true if `toolResult` has been explicitly set.
+  public var hasToolResult: Bool {_storage._toolResult != nil}
+  /// Clears the value of `toolResult`. Subsequent reads from it will return its default value.
+  public mutating func clearToolResult() {_uniqueStorage()._toolResult = nil}
+
+  /// The pictures this row carries (a tool's result's), by reference: each
+  /// one's bytes go up as WrapperMessage.image before the first row that
+  /// names it, on each connection.
+  public var images: [AgentProtocol_V1_ImageReference] {
+    get {_storage._images}
+    set {_uniqueStorage()._images = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -155,7 +216,80 @@ public nonisolated struct AgentProtocol_V1_TranscriptEntry: Sendable {
 
   public init() {}
 
-  fileprivate var _time: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// A tool call, as the harness made it.
+public nonisolated struct AgentProtocol_V1_ToolUse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The harness's id for the call (Claude's `toolu_…`; Codex's item's).
+  public var id: String = String()
+
+  public var name: String = String()
+
+  /// Its input, as a JSON object. At most 16 KiB: past that, its longest
+  /// strings are cut (to 1,024 characters, then 128, each ending "…"), so it
+  /// stays JSON; `{}` if even that is too long.
+  public var inputJson: String = String()
+
+  /// Whether input_json was cut.
+  public var inputShortened: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// What a tool call returned.
+public nonisolated struct AgentProtocol_V1_ToolResult: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The call's id (ToolUse.id).
+  public var toolUseID: String = String()
+
+  /// Its words: at most 4,000 characters (the row's own `text` holds the
+  /// first 400, which is what a transcript shows).
+  public var text: String = String()
+
+  public var isError: Bool = false
+
+  /// Whether `text` was cut, and the whole's size in UTF-8 bytes.
+  public var truncated: Bool = false
+
+  public var size: Int64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// A picture, by its bytes' SHA-256: what a row carries of it.
+public nonisolated struct AgentProtocol_V1_ImageReference: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The bytes' SHA-256, as 64 lowercase hex digits.
+  public var digest: String = String()
+
+  /// "image/png", "image/jpeg", …, as the harness said.
+  public var mediaType: String = String()
+
+  /// Its size in bytes.
+  public var size: Int64 = 0
+
+  /// The name of the file it was read from (a Read call's file's last
+  /// part), when there was one: a driver may keep it under that name.
+  public var name: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// A tool call under way.
@@ -371,7 +505,151 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension AgentProtocol_V1_TranscriptEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TranscriptEntry"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}role\0\u{1}text\0\u{1}activities\0\u{3}tool_name\0\u{1}time\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}role\0\u{1}text\0\u{1}activities\0\u{3}tool_name\0\u{1}time\0\u{3}message_id\0\u{1}thinking\0\u{3}tool_use\0\u{3}tool_result\0\u{1}images\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _role: AgentProtocol_V1_TranscriptEntry.Role = .unspecified
+    var _text: String = String()
+    var _activities: [String] = []
+    var _toolName: String = String()
+    var _time: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+    var _messageID: String = String()
+    var _thinking: String = String()
+    var _toolUse: AgentProtocol_V1_ToolUse? = nil
+    var _toolResult: AgentProtocol_V1_ToolResult? = nil
+    var _images: [AgentProtocol_V1_ImageReference] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _role = source._role
+      _text = source._text
+      _activities = source._activities
+      _toolName = source._toolName
+      _time = source._time
+      _messageID = source._messageID
+      _thinking = source._thinking
+      _toolUse = source._toolUse
+      _toolResult = source._toolResult
+      _images = source._images
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularEnumField(value: &_storage._role) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._text) }()
+        case 4: try { try decoder.decodeRepeatedStringField(value: &_storage._activities) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._toolName) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._time) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._messageID) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._thinking) }()
+        case 9: try { try decoder.decodeSingularMessageField(value: &_storage._toolUse) }()
+        case 10: try { try decoder.decodeSingularMessageField(value: &_storage._toolResult) }()
+        case 11: try { try decoder.decodeRepeatedMessageField(value: &_storage._images) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if _storage._role != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._role, fieldNumber: 2)
+      }
+      if !_storage._text.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._text, fieldNumber: 3)
+      }
+      if !_storage._activities.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._activities, fieldNumber: 4)
+      }
+      if !_storage._toolName.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._toolName, fieldNumber: 5)
+      }
+      try { if let v = _storage._time {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      if !_storage._messageID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._messageID, fieldNumber: 7)
+      }
+      if !_storage._thinking.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._thinking, fieldNumber: 8)
+      }
+      try { if let v = _storage._toolUse {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      } }()
+      try { if let v = _storage._toolResult {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      } }()
+      if !_storage._images.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._images, fieldNumber: 11)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_TranscriptEntry, rhs: AgentProtocol_V1_TranscriptEntry) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._role != rhs_storage._role {return false}
+        if _storage._text != rhs_storage._text {return false}
+        if _storage._activities != rhs_storage._activities {return false}
+        if _storage._toolName != rhs_storage._toolName {return false}
+        if _storage._time != rhs_storage._time {return false}
+        if _storage._messageID != rhs_storage._messageID {return false}
+        if _storage._thinking != rhs_storage._thinking {return false}
+        if _storage._toolUse != rhs_storage._toolUse {return false}
+        if _storage._toolResult != rhs_storage._toolResult {return false}
+        if _storage._images != rhs_storage._images {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_TranscriptEntry.Role: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ROLE_UNSPECIFIED\0\u{1}ROLE_USER\0\u{1}ROLE_ASSISTANT\0\u{1}ROLE_TOOL\0")
+}
+
+nonisolated extension AgentProtocol_V1_ToolUse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ToolUse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{3}input_json\0\u{3}input_shortened\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -380,56 +658,133 @@ nonisolated extension AgentProtocol_V1_TranscriptEntry: SwiftProtobuf.Message, S
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularEnumField(value: &self.role) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.text) }()
-      case 4: try { try decoder.decodeRepeatedStringField(value: &self.activities) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.toolName) }()
-      case 6: try { try decoder.decodeSingularMessageField(value: &self._time) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.inputJson) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.inputShortened) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.id.isEmpty {
       try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
     }
-    if self.role != .unspecified {
-      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 2)
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
     }
-    if !self.text.isEmpty {
-      try visitor.visitSingularStringField(value: self.text, fieldNumber: 3)
+    if !self.inputJson.isEmpty {
+      try visitor.visitSingularStringField(value: self.inputJson, fieldNumber: 3)
     }
-    if !self.activities.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.activities, fieldNumber: 4)
+    if self.inputShortened != false {
+      try visitor.visitSingularBoolField(value: self.inputShortened, fieldNumber: 4)
     }
-    if !self.toolName.isEmpty {
-      try visitor.visitSingularStringField(value: self.toolName, fieldNumber: 5)
-    }
-    try { if let v = self._time {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: AgentProtocol_V1_TranscriptEntry, rhs: AgentProtocol_V1_TranscriptEntry) -> Bool {
+  public static func ==(lhs: AgentProtocol_V1_ToolUse, rhs: AgentProtocol_V1_ToolUse) -> Bool {
     if lhs.id != rhs.id {return false}
-    if lhs.role != rhs.role {return false}
-    if lhs.text != rhs.text {return false}
-    if lhs.activities != rhs.activities {return false}
-    if lhs.toolName != rhs.toolName {return false}
-    if lhs._time != rhs._time {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.inputJson != rhs.inputJson {return false}
+    if lhs.inputShortened != rhs.inputShortened {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
-nonisolated extension AgentProtocol_V1_TranscriptEntry.Role: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0ROLE_UNSPECIFIED\0\u{1}ROLE_USER\0\u{1}ROLE_ASSISTANT\0\u{1}ROLE_TOOL\0")
+nonisolated extension AgentProtocol_V1_ToolResult: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ToolResult"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}tool_use_id\0\u{1}text\0\u{3}is_error\0\u{1}truncated\0\u{1}size\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.toolUseID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.isError) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.truncated) }()
+      case 5: try { try decoder.decodeSingularInt64Field(value: &self.size) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.toolUseID.isEmpty {
+      try visitor.visitSingularStringField(value: self.toolUseID, fieldNumber: 1)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    if self.isError != false {
+      try visitor.visitSingularBoolField(value: self.isError, fieldNumber: 3)
+    }
+    if self.truncated != false {
+      try visitor.visitSingularBoolField(value: self.truncated, fieldNumber: 4)
+    }
+    if self.size != 0 {
+      try visitor.visitSingularInt64Field(value: self.size, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_ToolResult, rhs: AgentProtocol_V1_ToolResult) -> Bool {
+    if lhs.toolUseID != rhs.toolUseID {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs.isError != rhs.isError {return false}
+    if lhs.truncated != rhs.truncated {return false}
+    if lhs.size != rhs.size {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_ImageReference: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ImageReference"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}digest\0\u{3}media_type\0\u{1}size\0\u{1}name\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.digest) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.mediaType) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.size) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.digest.isEmpty {
+      try visitor.visitSingularStringField(value: self.digest, fieldNumber: 1)
+    }
+    if !self.mediaType.isEmpty {
+      try visitor.visitSingularStringField(value: self.mediaType, fieldNumber: 2)
+    }
+    if self.size != 0 {
+      try visitor.visitSingularInt64Field(value: self.size, fieldNumber: 3)
+    }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_ImageReference, rhs: AgentProtocol_V1_ImageReference) -> Bool {
+    if lhs.digest != rhs.digest {return false}
+    if lhs.mediaType != rhs.mediaType {return false}
+    if lhs.size != rhs.size {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
 }
 
 nonisolated extension AgentProtocol_V1_ToolCall: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

@@ -33,6 +33,13 @@ public enum CodexLine: Sendable, Equatable {
     /// A subagent was sent off (running), or ended (not).
     case subagent(id: String, title: String, running: Bool)
     case reasoningStarted
+    /// A reasoning item's words, as it completed: its summary (else its
+    /// content), the paragraphs joined by blank lines.
+    case reasoned(String)
+    /// A tool item's result, as it completed: a command's output, an MCP
+    /// tool's content (its words and pictures) or error, a picture Codex
+    /// looked at (its file).
+    case output(TranscriptDetail.Output, files: [String])
     case itemCompleted(id: String, reasoning: Bool)
     /// A turn began: one asked for, or one Codex started itself (working
     /// toward its goal, a review).
@@ -170,6 +177,10 @@ public enum CodexLine: Sendable, Equatable {
                 return [.toolStarted(id: id, name: name, label: "\(name): \(summary)", inputJSON: arguments)]
             case "reasoning":
                 return [.reasoningStarted]
+            case "imageView":
+                let path = item["path"] as? String ?? ""
+                return [.toolStarted(id: id, name: "ViewImage", label: "View image: \(lastPart(path))",
+                                     inputJSON: JSONText.encode(["path": path]) ?? "{}")]
             case "subAgentActivity":
                 let name = (item["agentPath"] as? String).map(subagentName) ?? "a subagent"
                 let thread = item["agentThreadId"] as? String ?? id
@@ -197,6 +208,30 @@ public enum CodexLine: Sendable, Equatable {
                 return [.messageCompleted(item: id, text: text), completed]
             case "contextCompaction":
                 return [.compacted, completed]
+            case "reasoning":
+                let summary = (item["summary"] as? [String] ?? []).joined(separator: "\n\n")
+                let words = summary.isEmpty ? (item["content"] as? [String] ?? []).joined(separator: "\n\n") : summary
+                return words.isEmpty ? [completed] : [.reasoned(words), completed]
+            case "commandExecution":
+                let failed = item["status"] as? String == "failed" || item["status"] as? String == "declined"
+                    || (item["exitCode"] as? Int).map { $0 != 0 } == true
+                let output = TranscriptDetail.Output(id: "result-" + id, toolUseID: id, text: item["aggregatedOutput"] as? String ?? "",
+                                                     isError: failed)
+                return [.output(output, files: []), completed]
+            case "mcpToolCall":
+                let content = (item["result"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+                let words = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+                let pictures = content.compactMap { part -> TranscriptDetail.Picture? in
+                    guard part["type"] as? String == "image", let data = part["data"] as? String else { return nil }
+                    return TranscriptDetail.Picture(base64: data, mediaType: part["mimeType"] as? String)
+                }
+                let error = (item["error"] as? [String: Any])?["message"] as? String
+                let output = TranscriptDetail.Output(id: "result-" + id, toolUseID: id, text: error ?? words,
+                                                     isError: error != nil || item["status"] as? String == "failed", pictures: pictures)
+                return [.output(output, files: []), completed]
+            case "imageView":
+                let output = TranscriptDetail.Output(id: "result-" + id, toolUseID: id, text: "", isError: false)
+                return [.output(output, files: (item["path"] as? String).map { [$0] } ?? []), completed]
             default:
                 return [completed]
             }

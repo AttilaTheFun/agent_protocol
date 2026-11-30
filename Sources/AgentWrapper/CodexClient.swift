@@ -31,8 +31,12 @@ struct CodexClient: Sendable {
         case thinking(Bool)
         /// Words of the reply are coming.
         case responding
-        case toolStarted(id: String, name: String, label: String)
+        case toolStarted(id: String, name: String, label: String, input: TranscriptDetail.Input)
         case toolFinished(id: String)
+        /// A reasoning item's words.
+        case reasoning(String)
+        /// A tool item's result, and the files of pictures it looked at.
+        case toolOutput(TranscriptDetail.Output, files: [String])
         case subagent(id: String, title: String, running: Bool)
         /// The agent's message, whole: a row.
         case message(id: String, text: String)
@@ -260,7 +264,12 @@ struct CodexClient: Sendable {
                 if !text.isEmpty { events.append(.message(id: item, text: text)) }
             case .toolStarted(let id, let name, let label, let input):
                 items[id] = (label, input)
-                events.append(.toolStarted(id: id, name: name, label: label))
+                events.append(.toolStarted(id: id, name: name, label: label,
+                                           input: JSONText.object(input).map { TranscriptDetail.Input($0) } ?? TranscriptDetail.Input(json: "{}")))
+            case .reasoned(let words):
+                events.append(.reasoning(words))
+            case .output(let output, let files):
+                events.append(.toolOutput(output, files: files))
             case .subagent(let id, let title, let running):
                 events.append(.subagent(id: id, title: title, running: running))
             case .reasoningStarted:
