@@ -115,7 +115,8 @@ final class CodexHarnessTests: XCTestCase {
         await run.core.send(id: "m1", text: "list the files")
         let states = await states(of: run)
         XCTAssertEqual(states, ["busy", "thinking", "busy", "responding", "tool Bash: ls", "busy", "responding", "idle"])
-        XCTAssertEqual(Self.words(await run.core.entries),
+        let rows = Self.words(await run.core.entries)
+        XCTAssertEqual(rows,
                        ["user: list the files", "agent: I'll list them.", "agent: Bash: ls", "agent: Two files."])
         let state = await run.core.state
         XCTAssertEqual(state.model, "gpt-6.1-sol", "the model thread/start says")
@@ -145,7 +146,8 @@ final class CodexHarnessTests: XCTestCase {
         await run.core.send(id: "m1", text: "hi")
         let states = await states(of: run)
         XCTAssertEqual(states, ["busy", "idle"])
-        XCTAssertEqual(Self.words(await run.core.entries), ["user: hi"])
+        let rows = Self.words(await run.core.entries)
+        XCTAssertEqual(rows, ["user: hi"])
         // Free for the next message.
         let waits = await run.core.send(id: "m2", text: "again")
         XCTAssertFalse(waits)
@@ -202,7 +204,8 @@ final class CodexHarnessTests: XCTestCase {
         _ = await states(of: run)
         let answer = try XCTUnwrap(run.sent().first { $0["id"] as? String == "approval-1" })
         XCTAssertEqual((answer["result"] as? [String: Any])?["decision"] as? String, "decline")
-        XCTAssertEqual(Self.words(await run.core.entries), ["user: edit", "agent: Edit: A.swift, README.md"])
+        let rows = Self.words(await run.core.entries)
+        XCTAssertEqual(rows, ["user: edit", "agent: Edit: A.swift, README.md"])
         await run.core.stop(grace: .milliseconds(200))
     }
 
@@ -270,7 +273,8 @@ final class CodexHarnessTests: XCTestCase {
         XCTAssertTrue(interrupted)
         try await Self.until { await run.core.entries.count >= 3 }
         try await Self.until { !(await run.core.state.busy) }
-        XCTAssertEqual(Self.words(await run.core.entries), ["user: slow", "user: then this", "agent: Next."])
+        let rows = Self.words(await run.core.entries)
+        XCTAssertEqual(rows, ["user: slow", "user: then this", "agent: Next."])
         let interrupt = try XCTUnwrap(run.sent("turn/interrupt").first?["params"] as? [String: Any])
         XCTAssertEqual(interrupt["turnId"] as? String, "turn-1")
         XCTAssertEqual(try run.sent("turn/start").count, 2)
@@ -306,7 +310,8 @@ final class CodexHarnessTests: XCTestCase {
         XCTAssertEqual(state.contextUsed, 0)
         XCTAssertFalse(state.busy)
         XCTAssertEqual(try run.sent("thread/compact/start").count, 1)
-        XCTAssertEqual(Self.words(await run.core.entries).count, 4, "no row for the command")
+        let rows = Self.words(await run.core.entries)
+        XCTAssertEqual(rows.count, 4, "no row for the command")
         await run.core.stop(grace: .milliseconds(200))
     }
 
@@ -325,7 +330,8 @@ final class CodexHarnessTests: XCTestCase {
         await run.core.send(id: "m1", text: "add")
         let states = await states(of: run)
         XCTAssertEqual(states, ["busy", "tool Agent: arithmetic", "idle"], "the subagent's turn's end isn't the session's")
-        XCTAssertEqual(Self.words(await run.core.entries), ["user: add", "agent: Agent: arithmetic"])
+        let rows = Self.words(await run.core.entries)
+        XCTAssertEqual(rows, ["user: add", "agent: Agent: arithmetic"])
         let subagents = await run.core.state.subagents
         XCTAssertEqual(subagents.map(\.title), ["arithmetic"])
         XCTAssertEqual(subagents.map(\.running), [false])
@@ -353,6 +359,7 @@ final class CodexHarnessTests: XCTestCase {
             wait.cancel()
         }
         defer { timeout.cancel() }
-        return try XCTUnwrap(await wait.value, "no approval came")
+        let request = await wait.value
+        return try XCTUnwrap(request, "no approval came")
     }
 }
