@@ -1,0 +1,357 @@
+import Foundation
+
+/// The wrapper's side of Codex's app server, as Visor's
+/// CodexAppServerProcess drove it: `initialize`, then a thread started (or
+/// resumed by id) at once, so the agent has its session before its first
+/// message; each message a turn on that thread (`turn/start`), interrupted
+/// in place (`turn/interrupt`), the thread kept for the next. What the
+/// server says comes back as events for AgentCore, and what it asks (an
+/// approval, a question) as an approval for the driver, answered under the
+/// request's id. Each step returns the lines to write to the server's
+/// stdin, in order.
+struct CodexClient: Sendable {
+    /// How the thread is started: from the agent's spec and launch.
+    struct Settings: Sendable, Equatable {
+        /// Where it works (the thread's `cwd`).
+        var folder: String
+        /// "never" when the agent acts; "on-request" when it asks.
+        var approvalPolicy: String
+        /// "danger-full-access" only when the agent acts in a container;
+        /// else Codex's own "workspace-write" sandbox.
+        var sandbox: String
+        var model: String
+        var effort: String
+    }
+
+    /// What the server said, for AgentCore.
+    enum Event: Sendable, Equatable {
+        /// The thread's id: the session, to resume by.
+        case session(String)
+        case model(String)
+        case thinking(Bool)
+        /// Words of the reply are coming.
+        case responding
+        case toolStarted(id: String, name: String, label: String)
+        case toolFinished(id: String)
+        case subagent(id: String, title: String, running: Bool)
+        /// The agent's message, whole: a row.
+        case message(id: String, text: String)
+        /// A turn began that no message of ours asked for (Codex's goal,
+        /// a review).
+        case turnBegan
+        /// The turn ended: in error, or interrupted.
+        case turnEnded(error: String?, interrupted: Bool)
+        case context(used: Int, limit: Int?)
+        case compacted
+        /// Something to ask the driver, under `id` (the server's request's,
+        /// as JSON), answered through `answer`.
+        case approval(id: String, tool: String, summary: String, inputJSON: String, toolUseID: String)
+        /// An approval asked no longer waits.
+        case withdrawn(id: String)
+        /// Something to say in the wrapper's log (there's nowhere else yet).
+        case notice(String)
+    }
+
+    /// What a request of ours was, for its answer.
+    private enum Request: Sendable {
+        case initialize
+        case thread(resuming: Bool)
+        case turn
+        case interrupt
+        case command(String)
+    }
+
+    /// What a request of the server's waits on.
+    private enum Asked: Sendable {
+        /// An approval: the server's method, which says how it's answered.
+        case approval(method: String)
+        /// request_user_input: each question's id, by its words.
+        case questions([String: String])
+    }
+
+    let settings: Settings
+    private(set) var threadID: String?
+    /// The turn under way, once the server has said its id.
+    private(set) var turnID: String?
+    /// A turn asked for whose id hasn't come: an interrupt now is sent once
+    /// it has (`turn/interrupt` names the turn).
+    private var turnStarting = false
+    private var interruptWhenStarted = false
+    /// The words of a turn asked for before the thread had its id.
+    private var held: String?
+    private var nextID = 1
+    private var requests: [Int: Request] = [:]
+    /// What each tool item began as, for an approval of it.
+    private var items: [String: (label: String, inputJSON: String)] = [:]
+    private var asked: [String: Asked] = [:]
+
+    init(settings: Settings) {
+        self.settings = settings
+    }
+
+    /// Codex's questions to the user (request_user_input), which it offers
+    /// outside plan mode only with this feature (under development since
+    /// Codex 0.162); its warning about that isn't the user's to read.
+    static let questionArguments = ["-c", "features.default_mode_request_user_input=true", "-c", "suppress_unstable_features_warning=true"]
+
+    // MARK: - Asking
+
+    /// The first lines: `initialize` (its experimental requests asked for:
+    /// the questions are among them), then the thread, resumed by `resume`
+    /// when it is one, else started.
+    mutating func open(resume: String) -> [String] {
+        var lines = [request("initialize", ["clientInfo": ["name": "agent-wrapper", "version": "1"],
+                                            "capabilities": ["experimentalApi": true]], as: .initialize)]
+        lines.append(Self.encode(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()]))
+        var params = threadParams()
+        if resume.isEmpty {
+            lines.append(request("thread/start", params, as: .thread(resuming: false)))
+        } else {
+            // Its turns go on it from now: the server takes requests in order.
+            threadID = resume
+            params["threadId"] = resume
+            lines.append(request("thread/resume", params, as: .thread(resuming: true)))
+        }
+        return lines
+    }
+
+    /// A turn of `text`: now, or once the thread has its id.
+    mutating func turn(_ text: String) -> [String] {
+        turnStarting = true
+        guard let threadID else {
+            held = text
+            return []
+        }
+        var params: [String: Any] = ["threadId": threadID, "input": [["type": "text", "text": text]]]
+        if !settings.model.isEmpty { params["model"] = settings.model }
+        if !settings.effort.isEmpty { params["effort"] = settings.effort }
+        return [request("turn/start", params, as: .turn)]
+    }
+
+    /// The turn under way interrupted: now, or once it has its id.
+    mutating func interrupt() -> [String] {
+        if turnStarting, turnID == nil {
+            interruptWhenStarted = true
+            return []
+        }
+        interruptWhenStarted = false
+        guard let threadID, let turnID else { return [] }
+        return [request("turn/interrupt", ["threadId": threadID, "turnId": turnID], as: .interrupt)]
+    }
+
+    /// One of Codex's own commands, as requests on the thread (Visor's
+    /// CodexAppServerProcess+Commands). A goal is set as the user's (Codex
+    /// takes a change from anyone else as no authority of the user's).
+    mutating func command(_ command: CodexCommand) -> (lines: [String], notice: String?) {
+        guard let threadID else { return ([], "Codex's thread isn't ready yet: send the command again in a moment.") }
+        func goal(_ change: [String: String]) -> [String] {
+            var params: [String: Any] = ["threadId": threadID, "origin": "user"]
+            for (key, value) in change { params[key] = value }
+            return [request("thread/goal/set", params, as: .command("/goal"))]
+        }
+        switch command {
+        case .showGoal:
+            return ([], "where Codex's goal stands can't be shown through the wrapper yet")
+        case .setGoal(let objective): return (goal(["objective": objective, "status": "active"]), nil)
+        case .pauseGoal: return (goal(["status": "paused"]), nil)
+        case .resumeGoal: return (goal(["status": "active"]), nil)
+        case .clearGoal:
+            return ([request("thread/goal/clear", ["threadId": threadID, "origin": "user"], as: .command("/goal clear"))], nil)
+        case .compact:
+            return ([request("thread/compact/start", ["threadId": threadID], as: .command("/compact"))], nil)
+        case .review(let instructions):
+            let target: [String: String] = instructions.map { ["type": "custom", "instructions": $0] } ?? ["type": "uncommittedChanges"]
+            return ([request("review/start", ["threadId": threadID, "target": target, "delivery": "inline"], as: .command("/review"))], nil)
+        }
+    }
+
+    /// The driver's answer to the approval `id`: its line, or none when it
+    /// no longer waits. A command or a file change is accepted or declined
+    /// (the older protocol's approved or denied); a question is answered
+    /// with the driver's answers (AskUserQuestion's `answers`, by each
+    /// question's words), or with none when it isn't.
+    mutating func answer(_ id: String, _ decision: MCPRelay.Decision) -> [String] {
+        guard let waiting = asked.removeValue(forKey: id) else { return [] }
+        let result: [String: Any]
+        switch waiting {
+        case .approval(let method):
+            var allowed = false
+            if case .allow = decision { allowed = true }
+            switch method {
+            case "execCommandApproval", "applyPatchApproval": result = ["decision": allowed ? "approved" : "denied"]
+            default: result = ["decision": allowed ? "accept" : "decline"]
+            }
+        case .questions(let ids):
+            var byID: [String: Any] = [:]
+            if case .allow(let updated) = decision, let answers = JSONText.object(updated)?["answers"] as? [String: Any] {
+                for (words, answer) in answers {
+                    guard let questionID = ids[words] else { continue }
+                    let given = (answer as? String) ?? (answer as? [String])?.joined(separator: ", ") ?? "\(answer)"
+                    byID[questionID] = ["answers": [given]]
+                }
+            }
+            result = ["answers": byID]
+        }
+        return [Self.encode(["jsonrpc": "2.0", "id": Self.rawID(id), "result": result])]
+    }
+
+    // MARK: - Hearing
+
+    /// A line from the server: what it means, and what to write back.
+    mutating func take(_ line: String) -> (events: [Event], lines: [String]) {
+        let (thread, said) = CodexLine.read(line)
+        // The server's requests are answered whichever thread asks (a
+        // subagent's approval too); its notifications are the thread's
+        // own, or a subagent's, whose words are its own (its page reads
+        // them from its rollout).
+        let ours = thread == nil || threadID == nil || thread == threadID
+        var events: [Event] = []
+        var lines: [String] = []
+        for output in said {
+            switch output {
+            case .reply(let id, let thread, let turn, let model, let error):
+                guard let request = requests.removeValue(forKey: id) else { continue }
+                replied(request, thread: thread, turn: turn, model: model, error: error, events: &events, lines: &lines)
+            case .approval(let rpcID, let approval):
+                asked[rpcID] = .approval(method: approval.method)
+                var summary = approval.summary, input = approval.inputJSON
+                if approval.tool == "Edit", let item = items[approval.item] {
+                    // Its changes, as its item began.
+                    if summary.isEmpty { summary = String(item.label.dropFirst("Edit: ".count)) }
+                    if var merged = JSONText.object(item.inputJSON) {
+                        for (key, value) in JSONText.object(input) ?? [:] { merged[key] = value }
+                        input = JSONText.encode(merged) ?? input
+                    }
+                }
+                events.append(.approval(id: rpcID, tool: approval.tool, summary: summary, inputJSON: input, toolUseID: approval.item))
+            case .questions(let rpcID, let questions):
+                // As Claude Code's AskUserQuestion, which is how a driver
+                // shows questions; answered by each question's words.
+                asked[rpcID] = .questions(Dictionary(questions.map { ($0.question, $0.id) }, uniquingKeysWith: { first, _ in first }))
+                let input = JSONText.encode(["questions": questions.map(\.asked)]) ?? "{}"
+                events.append(.approval(id: rpcID, tool: "AskUserQuestion", summary: questions.first?.question ?? "",
+                                        inputJSON: input, toolUseID: ""))
+            case .asked(let rpcID, let method):
+                // Not taken through the wrapper: answered no, rather than
+                // left hanging.
+                let refusal: [String: Any] = method == "mcpServer/elicitation/request"
+                    ? ["jsonrpc": "2.0", "id": Self.rawID(rpcID), "result": ["action": "decline"]]
+                    : ["jsonrpc": "2.0", "id": Self.rawID(rpcID), "error": ["code": -32601, "message": "agent-wrapper doesn't take \(method)"]]
+                lines.append(Self.encode(refusal))
+                events.append(.notice("declined Codex's \(method)"))
+            case .resolved(let rpcID):
+                if asked.removeValue(forKey: rpcID) != nil { events.append(.withdrawn(id: rpcID)) }
+            case _ where !ours:
+                continue
+            case .text:
+                events.append(.responding)
+            case .messageCompleted(let item, let text):
+                if !text.isEmpty { events.append(.message(id: item, text: text)) }
+            case .toolStarted(let id, let name, let label, let input):
+                items[id] = (label, input)
+                events.append(.toolStarted(id: id, name: name, label: label))
+            case .subagent(let id, let title, let running):
+                events.append(.subagent(id: id, title: title, running: running))
+            case .reasoningStarted:
+                events.append(.thinking(true))
+            case .itemCompleted(let id, let reasoning):
+                events.append(reasoning ? .thinking(false) : .toolFinished(id: id))
+            case .turnStarted(let id):
+                // One Codex started itself is followed as one asked for.
+                guard turnID != id else { continue }
+                turnID = id
+                let ourTurn = turnStarting
+                turnStarting = false
+                if interruptWhenStarted { lines += interrupt() }
+                if !ourTurn { events.append(.turnBegan) }
+            case .turnCompleted(_, let failure, let interrupted):
+                turnID = nil
+                turnStarting = false
+                interruptWhenStarted = false
+                items = [:]
+                // A question or approval the turn asked waits no longer.
+                for id in asked.keys.sorted() { events.append(.withdrawn(id: id)) }
+                asked = [:]
+                events.append(.turnEnded(error: failure, interrupted: interrupted))
+            case .tokens(let used, let limit):
+                events.append(.context(used: used, limit: limit))
+            case .compacted:
+                events.append(.compacted)
+            case .failure(let message):
+                events.append(.notice("Codex: \(message)"))
+            }
+        }
+        return (events, lines)
+    }
+
+    private mutating func replied(_ request: Request, thread: String?, turn: String?, model: String?, error: String?,
+                                  events: inout [Event], lines: inout [String]) {
+        switch request {
+        case .initialize:
+            if let error { events.append(.notice("Codex didn't initialize: \(error)")) }
+        case .thread(let resuming):
+            if let model, !model.isEmpty { events.append(.model(model)) }
+            if resuming {
+                if let error { events.append(.notice("Codex could not resume the thread: \(error)")) }
+                return
+            }
+            guard let thread else {
+                let why = "Codex: \(error ?? "could not start a thread")"
+                events.append(.notice(why))
+                if held != nil {
+                    held = nil
+                    turnStarting = false
+                    interruptWhenStarted = false
+                    events.append(.turnEnded(error: why, interrupted: false))
+                }
+                return
+            }
+            threadID = thread
+            events.append(.session(thread))
+            if let text = held {
+                held = nil
+                let interrupting = interruptWhenStarted
+                lines += self.turn(text)
+                interruptWhenStarted = interrupting
+            }
+        case .turn:
+            if let turn {
+                guard turnID != turn else { break }
+                turnID = turn
+                turnStarting = false
+                if interruptWhenStarted { lines += interrupt() }
+            } else if let error {
+                turnStarting = false
+                interruptWhenStarted = false
+                events.append(.turnEnded(error: "Codex: \(error)", interrupted: false))
+            }
+        case .interrupt:
+            if let error { events.append(.notice("Codex didn't take the interrupt: \(error)")) }
+        case .command(let name):
+            events.append(.notice(error.map { "Codex: \(name): \($0)" } ?? "Codex took \(name)"))
+        }
+    }
+
+    private func threadParams() -> [String: Any] {
+        var params: [String: Any] = ["cwd": settings.folder, "approvalPolicy": settings.approvalPolicy, "sandbox": settings.sandbox]
+        if !settings.model.isEmpty { params["model"] = settings.model }
+        return params
+    }
+
+    private mutating func request(_ method: String, _ params: [String: Any], as kind: Request) -> String {
+        let id = nextID
+        nextID += 1
+        requests[id] = kind
+        return Self.encode(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+    }
+
+    /// A request id as it came (JSON), as a value to answer under.
+    private static func rawID(_ id: String) -> Any {
+        (try? JSONSerialization.jsonObject(with: Data(id.utf8), options: [.fragmentsAllowed])) ?? id
+    }
+
+    static func encode(_ object: [String: Any]) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+}

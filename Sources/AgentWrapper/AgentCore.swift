@@ -42,6 +42,23 @@ public actor AgentCore {
     /// The tool calls of the turn under way whose results have come: a
     /// whole message naming one again doesn't start it again.
     private var finished: Set<String> = []
+    /// Codex's app server, for the `codex` harness: its JSON-RPC.
+    private var codex: CodexClient?
+    /// Codex's commands taken (CodexCommand), by their messages' ids: a
+    /// resend is taken once.
+    private var commandsTaken: Set<String> = []
+    /// Codex's approvals asked of the driver: the relay's id for each, by
+    /// the server's request's.
+    private var codexAsks: [String: String] = [:]
+    /// Where a harness's own approvals go (MCPRelay.ask), in order.
+    private let approvals: AsyncStream<ApprovalStep>.Continuation?
+
+    /// An approval asked of the relay, or withdrawn: one at a time, in order.
+    private enum ApprovalStep: Sendable {
+        case ask(id: String, tool: String, summary: String, inputJSON: String, toolUseID: String,
+                 answer: @Sendable (MCPRelay.Decision) -> Void)
+        case withdraw(String)
+    }
 
     /// Why a harness didn't start.
     public enum Problem: Error, Equatable, CustomStringConvertible {
@@ -65,13 +82,32 @@ public actor AgentCore {
         }
     }
 
-    public init(agent: AgentProtocol_V1_AgentID, spec: AgentProtocol_V1_AgentSpec, launch: HarnessLaunch,
+    /// `approvals` is where a harness's own approvals are asked (Codex's,
+    /// over its app server): the relay that asks Claude's of the driver.
+    /// With none, they are declined.
+    public init(agent: AgentProtocol_V1_AgentID, spec: AgentProtocol_V1_AgentSpec, launch: HarnessLaunch, approvals relay: MCPRelay? = nil,
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.agent = agent
         self.spec = spec
         self.launch = launch
         self.log = log
         now.model = spec.model
+        if let relay {
+            let (steps, continuation) = AsyncStream<ApprovalStep>.makeStream()
+            approvals = continuation
+            Task {
+                for await step in steps {
+                    switch step {
+                    case .ask(let id, let tool, let summary, let inputJSON, let toolUseID, let answer):
+                        await relay.ask(id: id, tool: tool, summary: summary, inputJSON: inputJSON, toolUseID: toolUseID, answer: answer)
+                    case .withdraw(let id):
+                        await relay.withdraw(asked: id)
+                    }
+                }
+            }
+        } else {
+            approvals = nil
+        }
     }
 
     /// The harness started in its working directory (made first, with any
@@ -136,6 +172,20 @@ public actor AgentCore {
         }
         self.process = process
         input = stdin.fileHandleForWriting
+        if let settings = launch.codex {
+            // Codex says what it does as it begins, as Claude's partial
+            // messages do.
+            streaming = true
+            var client = CodexClient(settings: .init(folder: folder.isEmpty ? FileManager.default.currentDirectoryPath : folder,
+                                                     approvalPolicy: settings.approvalPolicy, sandbox: settings.sandbox,
+                                                     model: spec.model, effort: spec.effort))
+            write(client.open(resume: spec.resumeSessionID))
+            codex = client
+            if !spec.resumeSessionID.isEmpty {
+                session = spec.resumeSessionID
+                tell(.sessionID(session))
+            }
+        }
         Task { [weak self] in
             for await line in lines.stream { await self?.take(line) }
         }
@@ -148,6 +198,14 @@ public actor AgentCore {
     public func send(id: String, text: String) -> Bool {
         guard endedBecause == nil else { return false }
         guard !rows.contains(where: { $0.id == id }), !waiting.contains(where: { $0.id == id }) else { return now.busy }
+        if codex != nil, let command = CodexCommand(text) {
+            // Codex's own command: a request now, busy or not, and no turn.
+            guard commandsTaken.insert(id).inserted else { return false }
+            let (lines, notice) = codex!.command(command)
+            if let notice { log(notice) }
+            write(lines)
+            return false
+        }
         if now.busy {
             waiting.append((id, text))
             now.queued = waiting.map(\.text)
@@ -174,6 +232,13 @@ public actor AgentCore {
             echoTurn = nil
             interrupted = true
             endTurn(error: nil)
+            return true
+        }
+        if codex != nil {
+            // turn/interrupt, once the turn has its id; Codex ends it with
+            // turn/completed, "interrupted".
+            interrupted = true
+            write(codex!.interrupt())
             return true
         }
         guard let input else { return false }
@@ -265,11 +330,29 @@ public actor AgentCore {
             }
             return
         }
+        if codex != nil {
+            write(codex!.turn(text))
+            return
+        }
         guard let input else { return }
         try? input.write(contentsOf: Data((ClaudeLine.userTurn(text) + "\n").utf8))
     }
 
+    /// Lines for the harness's stdin, in order.
+    private func write(_ lines: [String]) {
+        guard let input else { return }
+        for line in lines {
+            do {
+                try input.write(contentsOf: Data((line + "\n").utf8))
+            } catch {
+                log("a line couldn't be written to the harness: \(error)")
+                return
+            }
+        }
+    }
+
     private func take(_ line: String) {
+        if codex != nil { return takeCodex(line) }
         for event in ClaudeLine.read(line) {
             switch event {
             case .started(let id, let model):
@@ -342,6 +425,121 @@ public actor AgentCore {
                 }
             }
         }
+    }
+
+    /// A line of Codex's app server, as the same rows and states as
+    /// Claude's (CodexClient).
+    private func takeCodex(_ line: String) {
+        guard var client = codex else { return }
+        let (events, lines) = client.take(line)
+        codex = client
+        write(lines)
+        for event in events {
+            switch event {
+            case .session(let id):
+                guard id != session else { break }
+                session = id
+                tell(.sessionID(id))
+            case .model(let model):
+                guard !model.isEmpty, model != now.model else { break }
+                now.model = model
+                tell(.state(now))
+            case .thinking(let thinking):
+                if thinking {
+                    moved(thinking: true, responding: false)
+                } else if now.thinking {
+                    moved(thinking: false, responding: now.responding)
+                }
+            case .responding:
+                moved(thinking: false, responding: true)
+            case .message(let id, let text):
+                var row = AgentProtocol_V1_TranscriptEntry()
+                row.id = id
+                row.role = .assistant
+                row.text = text
+                put(row)
+            case .toolStarted(let id, let name, let label):
+                var row = AgentProtocol_V1_TranscriptEntry()
+                row.id = id
+                row.role = .assistant
+                row.activities = [label]
+                put(row)
+                called(id: id, name: name, label: label)
+            case .toolFinished(let id):
+                guard now.tools.contains(where: { $0.id == id }) else { break }
+                finished.insert(id)
+                now.tools.removeAll { $0.id == id }
+                tell(.state(now))
+            case .subagent(let id, let title, let running):
+                if let place = now.subagents.firstIndex(where: { $0.id == id }) {
+                    guard now.subagents[place].running != running else { break }
+                    now.subagents[place].running = running
+                } else {
+                    var subagent = AgentProtocol_V1_Subagent()
+                    subagent.id = id
+                    subagent.title = title
+                    subagent.running = running
+                    now.subagents.append(subagent)
+                }
+                tell(.state(now))
+            case .turnBegan:
+                guard !now.busy else { break }
+                now.busy = true
+                now.activity = ""
+                tell(.state(now))
+            case .turnEnded(let error, let wasInterrupted):
+                if wasInterrupted { interrupted = true }
+                endTurn(error: error)
+            case .context(let used, let limit):
+                let window = Int64(limit ?? 0)
+                guard now.contextUsed != Int64(used) || now.contextCompacted != 0 || (window > 0 && now.contextLimit != window) else { break }
+                now.contextUsed = Int64(used)
+                if window > 0 { now.contextLimit = window }
+                now.contextCompacted = 0
+                tell(.state(now))
+            case .compacted:
+                // Codex says no size after: the last reading is the
+                // context as it was, until the next request's.
+                guard now.contextUsed > 0 else { break }
+                now.contextCompacted = now.contextUsed
+                now.contextUsed = 0
+                tell(.state(now))
+            case .approval(let rpcID, let tool, let summary, let inputJSON, let toolUseID):
+                ask(rpcID: rpcID, tool: tool, summary: summary, inputJSON: inputJSON, toolUseID: toolUseID)
+            case .withdrawn(let rpcID):
+                if let id = codexAsks.removeValue(forKey: rpcID) { approvals?.yield(.withdraw(id)) }
+            case .notice(let words):
+                log(words)
+            }
+        }
+    }
+
+    /// Codex's approval, asked of the driver through the relay; declined
+    /// when there's none.
+    private func ask(rpcID: String, tool: String, summary: String, inputJSON: String, toolUseID: String) {
+        guard let approvals else {
+            log("Codex asked for \(tool) (\(summary)), and with no driver to ask it was declined")
+            return answered(rpcID, .deny("This agent has no driver to ask for permission."))
+        }
+        let id = "codex-" + UUID().uuidString.lowercased()
+        codexAsks[rpcID] = id
+        let answer: @Sendable (MCPRelay.Decision) -> Void = { [weak self] decision in
+            Task { await self?.answered(rpcID, decision, asked: id) }
+        }
+        approvals.yield(.ask(id: id, tool: tool, summary: summary, inputJSON: inputJSON, toolUseID: toolUseID, answer: answer))
+    }
+
+    /// The driver's answer to Codex's approval `rpcID`, to Codex: once, and
+    /// only while Codex still waits on it (as `asked`, when it was asked).
+    private func answered(_ rpcID: String, _ decision: MCPRelay.Decision, asked id: String? = nil) {
+        if let id {
+            guard codexAsks[rpcID] == id else { return }
+            codexAsks[rpcID] = nil
+        }
+        guard var client = codex else { return }
+        let lines = client.answer(rpcID, decision)
+        codex = client
+        write(lines)
     }
 
     /// Thinking and responding as they are now, told when they changed.
@@ -437,6 +635,10 @@ public actor AgentCore {
         guard endedBecause == nil else { return }
         let why = status == 0 ? "the harness ended" : "the harness ended with status \(status)"
         endedBecause = why
+        // Codex's approvals wait no longer.
+        for id in codexAsks.values { approvals?.yield(.withdraw(id)) }
+        codexAsks = [:]
+        approvals?.finish()
         now.busy = false
         tell(.state(now))
         tell(.ended(why))
