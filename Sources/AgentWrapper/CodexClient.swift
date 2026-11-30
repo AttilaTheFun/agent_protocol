@@ -242,9 +242,12 @@ struct CodexClient: Sendable {
             case .asked(let rpcID, let method):
                 // Not taken through the wrapper: answered no, rather than
                 // left hanging.
-                let refusal: [String: Any] = method == "mcpServer/elicitation/request"
-                    ? ["jsonrpc": "2.0", "id": Self.rawID(rpcID), "result": ["action": "decline"]]
-                    : ["jsonrpc": "2.0", "id": Self.rawID(rpcID), "error": ["code": -32601, "message": "agent-wrapper doesn't take \(method)"]]
+                let refusal: [String: Any] = switch method {
+                case "mcpServer/elicitation/request": ["jsonrpc": "2.0", "id": Self.rawID(rpcID), "result": ["action": "decline"]]
+                // More permissions: none granted.
+                case "item/permissions/requestApproval": ["jsonrpc": "2.0", "id": Self.rawID(rpcID), "result": ["permissions": [String: Any]()]]
+                default: ["jsonrpc": "2.0", "id": Self.rawID(rpcID), "error": ["code": -32601, "message": "agent-wrapper doesn't take \(method)"]]
+                }
                 lines.append(Self.encode(refusal))
                 events.append(.notice("declined Codex's \(method)"))
             case .resolved(let rpcID):
