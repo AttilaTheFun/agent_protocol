@@ -29,7 +29,7 @@ struct FakeCodex {
 
     init(recording path: String, log logPath: String) throws {
         recording = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any] ?? [:]
-        if !FileManager.default.fileExists(atPath: logPath) { FileManager.default.createFile(atPath: logPath, contents: nil) }
+        if !FileManager.default.fileExists(atPath: logPath) { _ = FileManager.default.createFile(atPath: logPath, contents: nil) }
         log = try FileHandle(forWritingTo: URL(fileURLWithPath: logPath))
         log.seekToEndOfFile()
         thread = ((recording["thread"] as? [String: Any])?["thread"] as? [String: Any])?["id"] as? String ?? "fake-thread"
