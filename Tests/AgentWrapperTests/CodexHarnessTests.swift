@@ -11,7 +11,7 @@ final class CodexHarnessTests: XCTestCase {
     /// A turn of codex-cli's app server (the lines the wrapper reads, as
     /// Codex 0.169 writes them): reasoning, words, a command and its
     /// output, the context's tokens, more words, the end.
-    static let turn: [Any] = [
+    static let turn: [String] = [
         #"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"inProgress","error":null}}}"#,
         #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"userMessage","id":"u1","content":[{"type":"text","text":"list the files"}]}}}"#,
         #"{"method":"item/started","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"reasoning","id":"r1","summary":[],"content":[]}}}"#,
@@ -27,11 +27,11 @@ final class CodexHarnessTests: XCTestCase {
         #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"m2","delta":"Two files."}}"#,
         #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"m2","text":"Two files.","phase":"final_answer"}}}"#,
         #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
-    ].map(FakeCodex.line)
+    ]
 
     /// A turn as codex-cli 0.169.0 gave it signed out (recorded; ids and
     /// URLs trimmed): it retries, says so (`willRetry`), then fails.
-    static let signedOut: [Any] = [
+    static let signedOut: [String] = [
         #"{"method":"thread/status/changed","params":{"threadId":"$THREAD","status":{"type":"active","activeFlags":[]}},"emittedAtMs":1796006741173}"#,
         #"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","rootTurnId":"$TURN","items":[],"itemsView":"notLoaded","status":"inProgress","error":null,"startedAt":1796006741,"completedAt":null,"durationMs":null}},"emittedAtMs":1796006741173}"#,
         #"{"method":"item/started","params":{"item":{"type":"userMessage","id":"01a22a58-04c0-7382-bbf1-0641eb8d016e","clientId":null,"content":[{"type":"text","text":"hi","text_elements":[]}],"startedAtMs":1796006741185,"completedAtMs":null},"threadId":"$THREAD","turnId":"$TURN","startedAtMs":1796006741185},"emittedAtMs":1796006741185}"#,
@@ -41,7 +41,7 @@ final class CodexHarnessTests: XCTestCase {
         #"{"method":"thread/status/changed","params":{"threadId":"$THREAD","status":{"type":"systemError"}},"emittedAtMs":1796006755236}"#,
         #"{"method":"error","params":{"error":{"message":"unexpected status 401 Unauthorized: Missing bearer or basic authentication in header","codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":401}},"additionalDetails":null,"misalignment":null},"willRetry":false,"threadId":"$THREAD","turnId":"$TURN"},"emittedAtMs":1796006755240}"#,
         #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","rootTurnId":"$TURN","items":[],"itemsView":"notLoaded","status":"failed","error":{"message":"unexpected status 401 Unauthorized: Missing bearer or basic authentication in header","codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":401}},"additionalDetails":null,"misalignment":null},"startedAt":1796006741,"completedAt":1796006755,"durationMs":14083}},"emittedAtMs":1796006755246}"#,
-    ].map(FakeCodex.line)
+    ]
 
     /// An agent under FakeCodex playing `turns`, watched from its start.
     struct Run {
@@ -62,7 +62,7 @@ final class CodexHarnessTests: XCTestCase {
         }
     }
 
-    func run(_ turns: [[Any]], resume: String = "", skipPermissions: Bool = false, relay: MCPRelay? = nil) async throws -> Run {
+    func run(_ turns: [[String]], resume: String = "", skipPermissions: Bool = false, relay: MCPRelay? = nil) async throws -> Run {
         let recording = try FakeCodex.recording(turns: turns)
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("fake-codex-\(UUID().uuidString.prefix(8)).log")
         var spec = AgentProtocol_V1_AgentSpec()
@@ -164,7 +164,7 @@ final class CodexHarnessTests: XCTestCase {
             #"{"method":"serverRequest/resolved","params":{"threadId":"$THREAD","requestId":0}}"#,
             #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"commandExecution","id":"c1","command":"rm -rf build","status":"completed","exitCode":0}}}"#,
             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
-        ].map(FakeCodex.line)], relay: relay)
+        ]], relay: relay)
         await run.core.send(id: "m1", text: "clean up")
         let request = try await Self.approval(from: driver)
         XCTAssertEqual(request.tool, "Bash")
@@ -191,7 +191,7 @@ final class CodexHarnessTests: XCTestCase {
             #"{"id":"approval-1","method":"item/fileChange/requestApproval","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"f1","startedAtMs":1}}"#,
             #"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"fileChange","id":"f1","status":"declined","changes":[]}}}"#,
             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
-        ].map(FakeCodex.line)], relay: relay)
+        ]], relay: relay)
         await run.core.send(id: "m1", text: "edit")
         let request = try await Self.approval(from: driver)
         XCTAssertEqual(request.tool, "Edit")
@@ -215,7 +215,7 @@ final class CodexHarnessTests: XCTestCase {
             #"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"inProgress"}}}"#,
             #"{"id":7,"method":"item/tool/requestUserInput","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"call_1","questions":[{"id":"preferred_color","header":"Color","question":"Which color do you prefer?","isOther":true,"isSecret":false,"options":[{"label":"Red","description":"Choose Red."},{"label":"Blue","description":"Choose Blue."}]}],"isBlocking":false,"autoResolutionMs":null}}"#,
             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
-        ].map(FakeCodex.line)], relay: relay)
+        ]], relay: relay)
         await run.core.send(id: "m1", text: "ask me")
         let request = try await Self.approval(from: driver)
         XCTAssertEqual(request.tool, "AskUserQuestion")
@@ -241,7 +241,7 @@ final class CodexHarnessTests: XCTestCase {
             #"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"inProgress"}}}"#,
             #"{"id":3,"method":"execCommandApproval","params":{"conversationId":"$THREAD","callId":"call_9","command":["git","push"],"cwd":"/work","parsedCmd":[]}}"#,
             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
-        ].map(FakeCodex.line)], relay: MCPRelay(hasDriver: false, asksPermission: false))
+        ]], relay: MCPRelay(hasDriver: false, asksPermission: false))
         await run.core.send(id: "m1", text: "push")
         _ = await states(of: run)
         let answer = try XCTUnwrap(run.sent().first { $0["id"] as? Int == 3 && $0["method"] == nil })
@@ -255,9 +255,9 @@ final class CodexHarnessTests: XCTestCase {
         let run = try await run([
             [#"{"method":"turn/started","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"inProgress"}}}"#,
              #"{"method":"item/agentMessage/delta","params":{"threadId":"$THREAD","turnId":"$TURN","itemId":"m1","delta":"Working"}}"#,
-             #"{"hang":true}"#].map(FakeCodex.line),
+             #"{"hang":true}"#],
             [#"{"method":"item/completed","params":{"threadId":"$THREAD","turnId":"$TURN","item":{"type":"agentMessage","id":"m2","text":"Next."}}}"#,
-             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#].map(FakeCodex.line),
+             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#],
         ])
         await run.core.send(id: "m1", text: "slow")
         // Under way: responding.
@@ -321,7 +321,7 @@ final class CodexHarnessTests: XCTestCase {
             #"{"method":"item/started","params":{"threadId":"$THREAD","item":{"type":"subAgentActivity","id":"call_2","kind":"completed","agentThreadId":"sub","agentPath":"/root/arithmetic"}}}"#,
             #"{"method":"turn/completed","params":{"threadId":"sub","turn":{"id":"sub-turn","items":[],"status":"completed","error":null}}}"#,
             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
-        ].map(FakeCodex.line)])
+        ]])
         await run.core.send(id: "m1", text: "add")
         let states = await states(of: run)
         XCTAssertEqual(states, ["busy", "tool Agent: arithmetic", "idle"], "the subagent's turn's end isn't the session's")

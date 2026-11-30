@@ -96,26 +96,17 @@ enum FakeCodex {
     /// The script's path, made once.
     static let path = FakeClaude.write(script)
 
-    /// A recording as a temporary file: its path.
-    static func recording(thread: [String: Any] = threadStarted, turns: [[Any]]) throws -> String {
+    /// A recording as a temporary file: its path. `thread` and each of the
+    /// turns' lines are JSON.
+    static func recording(thread: String = threadStarted, turns: [[String]]) throws -> String {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("codex-recording-\(UUID().uuidString.prefix(8)).json")
-        let object: [String: Any] = ["thread": thread, "turns": turns]
+        func parsed(_ json: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(json.utf8)) }
+        let object: [String: Any] = ["thread": try parsed(thread), "turns": try turns.map { try $0.map(parsed) }]
         try JSONSerialization.data(withJSONObject: object).write(to: file)
         return file.path
     }
 
-    /// A line of a recording, from its JSON.
-    static func line(_ json: String) -> Any {
-        (try? JSONSerialization.jsonObject(with: Data(json.utf8))) ?? [:]
-    }
-
     /// thread/start's answer, as codex-cli 0.169.0 gave it (trimmed of
     /// what the wrapper doesn't read).
-    static let threadStarted: [String: Any] = [
-        "thread": ["id": "01a22a57-ed69-7960-ab41-03c605280d5b", "sessionId": "01a22a57-ed69-7960-ab41-03c605280d5b",
-                   "preview": "", "ephemeral": false, "parentThreadId": NSNull()],
-        "model": "gpt-6.1-sol", "modelProvider": "openai", "approvalPolicy": "on-request", "approvalsReviewer": "user",
-        "sandbox": ["type": "workspaceWrite", "writableRoots": [String](), "networkAccess": false],
-        "reasoningEffort": NSNull(), "multiAgentMode": "explicitRequestOnly",
-    ]
+    static let threadStarted = #"{"thread":{"id":"01a22a57-ed69-7960-ab41-03c605280d5b","sessionId":"01a22a57-ed69-7960-ab41-03c605280d5b","preview":"","ephemeral":false,"parentThreadId":null},"model":"gpt-6.1-sol","modelProvider":"openai","approvalPolicy":"on-request","approvalsReviewer":"user","sandbox":{"type":"workspaceWrite","writableRoots":[],"networkAccess":false},"reasoningEffort":null,"multiAgentMode":"explicitRequestOnly"}"#
 }
