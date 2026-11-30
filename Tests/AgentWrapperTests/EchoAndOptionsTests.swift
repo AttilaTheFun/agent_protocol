@@ -90,6 +90,36 @@ final class EchoAndOptionsTests: XCTestCase {
             .flatMap { arguments[$0...($0 + 1)] }
     }
 
+    /// AGENT_JOB's `effort` (as Visor fills it from the session) reaches
+    /// Claude as `--effort`, after `--model`, for each level Visor offers
+    /// Claude; none, or one Claude doesn't take, passes no `--effort`.
+    func testAJobsEffortIsClaudesEffort() throws {
+        func arguments(_ job: String, _ flags: [String] = []) throws -> [String] {
+            let options = try WrapperOptions(arguments: flags, environment: ["AGENT_ID": "u1@http://d", "AGENT_JOB": job])
+            return try HarnessLaunch.for(options.spec, claudeProgram: "/bin/claude",
+                                         mcp: HarnessLaunch.MCP(command: "/w", socket: "/tmp/s")).arguments
+        }
+        XCTAssertEqual(HarnessLaunch.claudeEfforts, ["low", "medium", "high", "xhigh", "max"])
+        for effort in HarnessLaunch.claudeEfforts {
+            let launch = try arguments(#"{"agent":"u1","harness":"claude","model":"opus","effort":"\#(effort)"}"#)
+            XCTAssertEqual(launch.filter { $0 == "--effort" }.count, 1)
+            let at = try XCTUnwrap(launch.firstIndex(of: "--effort"))
+            XCTAssertEqual(launch[at + 1], effort)
+            XCTAssertEqual(Array(launch[(at - 2)..<at]), ["--model", "opus"])
+        }
+        let flagged = try arguments(#"{"agent":"u1","harness":"claude"}"#, ["--effort", "high"])
+        XCTAssertEqual(flagged.firstIndex(of: "--effort").map { flagged[$0 + 1] }, "high", "--effort for a job without one")
+        for job in [#"{"agent":"u1","harness":"claude"}"#, #"{"agent":"u1","harness":"claude","effort":""}"#,
+                    #"{"agent":"u1","harness":"claude","effort":"ultra"}"#, #"{"agent":"u1","harness":"claude","effort":"High"}"#] {
+            XCTAssertFalse(try arguments(job).contains("--effort"), job)
+        }
+        var resumed = AgentProtocol_V1_AgentSpec()
+        resumed.effort = "max"
+        resumed.resumeSessionID = "s1"
+        let launch = try HarnessLaunch.claude(resumed, program: "/bin/claude").arguments
+        XCTAssertEqual(Array(launch.suffix(4)), ["--effort", "max", "--resume", "s1"], "a resumed session keeps its effort")
+    }
+
     /// Job.skip_permissions has presence: absent, false and true each come
     /// through the proto's binary and JSON forms as themselves.
     func testSkipPermissionsHasPresence() throws {

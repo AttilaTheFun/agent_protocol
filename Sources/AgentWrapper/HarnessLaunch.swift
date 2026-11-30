@@ -61,6 +61,10 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// MCP server's `approve`, which the wrapper answers (MCPRelay).
     public static let permissionPromptTool = "mcp__visor__approve"
 
+    /// Claude Code's `--effort` levels, as Visor offers them for Claude
+    /// (its ClaudeHarness.efforts).
+    public static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
+
     /// The built-in echo harness.
     public static let echo = HarnessLaunch(executable: "", arguments: ["echo"])
 
@@ -84,15 +88,18 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// tool's call are known as they begin (ClaudeLine.blockStarted).
     /// With `mcp`, the MCP server "visor" (`--mcp-config`), and, when the
     /// agent asks before acting, its `approve` as the permission prompt;
-    /// when it acts, `--permission-mode bypassPermissions`. A resumed
-    /// session the same. `program` overrides where `claude` is (a test's
-    /// stand-in).
+    /// when it acts, `--permission-mode bypassPermissions`. The spec's
+    /// effort as `--effort`, when it is one of `claudeEfforts` (another
+    /// would stop Claude from starting, so it is left to Claude's default).
+    /// A resumed session the same. `program` overrides where `claude` is
+    /// (a test's stand-in).
     public static func claude(_ spec: AgentProtocol_V1_AgentSpec, program: String? = nil, mcp: MCP? = nil,
                               path: String? = ProcessInfo.processInfo.environment["PATH"]) throws(Problem) -> HarnessLaunch {
         guard let executable = program ?? locate("claude", path: path) else { throw .notFound("claude") }
         var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                          "--include-partial-messages"]
         if !spec.model.isEmpty { arguments += ["--model", spec.model] }
+        if claudeEfforts.contains(spec.effort) { arguments += ["--effort", spec.effort] }
         if !spec.resumeSessionID.isEmpty { arguments += ["--resume", spec.resumeSessionID] }
         var environment: [String: String] = [:]
         if let mcp {
