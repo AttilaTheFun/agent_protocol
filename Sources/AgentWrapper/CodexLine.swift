@@ -52,6 +52,13 @@ public enum CodexLine: Sendable, Equatable {
     case compacted
     /// Something went wrong, said on its own (`error`).
     case failure(String)
+    /// How the account is paid for (an `account/read` answer).
+    case account(plan: String, subscription: Bool)
+    /// The account's windows and credits, whole or in part (an
+    /// `account/rateLimits/read` answer, `account/rateLimits/updated`).
+    case rateLimits(AccountUsage.CodexLimits)
+    /// The thread's running total (`thread/tokenUsage/updated`).
+    case spent(AgentProtocol_V1_Usage)
 
     /// What an approval request asks, as the driver is shown it.
     public struct Approval: Sendable, Equatable {
@@ -98,10 +105,16 @@ public enum CodexLine: Sendable, Equatable {
     static func parse(_ object: [String: Any]) -> [CodexLine] {
         if let id = object["id"] as? Int, object["method"] == nil {
             let result = object["result"] as? [String: Any]
-            return [.reply(id: id, thread: (result?["thread"] as? [String: Any])?["id"] as? String,
-                           turn: (result?["turn"] as? [String: Any])?["id"] as? String,
-                           model: result?["model"] as? String,
-                           error: object["error"].map(describe))]
+            var lines: [CodexLine] = [.reply(id: id, thread: (result?["thread"] as? [String: Any])?["id"] as? String,
+                                             turn: (result?["turn"] as? [String: Any])?["id"] as? String,
+                                             model: result?["model"] as? String,
+                                             error: object["error"].map(describe))]
+            // The account's reads, told by what they hold.
+            if let account = (result?["account"] as? [String: Any]).flatMap(AccountUsage.codexPlan) {
+                lines.append(.account(plan: account.plan, subscription: account.subscription))
+            }
+            if let snapshot = result?["rateLimits"] as? [String: Any] { lines.append(.rateLimits(AccountUsage.CodexLimits(snapshot))) }
+            return lines
         }
         guard let method = object["method"] as? String else { return [] }
         let params = object["params"] as? [String: Any] ?? [:]
@@ -252,8 +265,14 @@ public enum CodexLine: Sendable, Equatable {
             // The last request's tokens are what the context holds.
             guard let usage = params["tokenUsage"] as? [String: Any] ?? params["usage"] as? [String: Any] else { return [] }
             let used = ((usage["last"] as? [String: Any])?["totalTokens"] as? Int) ?? (usage["totalTokens"] as? Int) ?? 0
-            guard used > 0 else { return [] }
-            return [.tokens(used: used, limit: usage["modelContextWindow"] as? Int ?? usage["contextWindow"] as? Int)]
+            var lines: [CodexLine] = []
+            if used > 0 { lines.append(.tokens(used: used, limit: usage["modelContextWindow"] as? Int ?? usage["contextWindow"] as? Int)) }
+            // The thread's total: what it has spent.
+            if let total = usage["total"] as? [String: Any] { lines.append(.spent(AccountUsage.codexSpent(total))) }
+            return lines
+        case "account/rateLimits/updated":
+            guard let snapshot = params["rateLimits"] as? [String: Any] else { return [] }
+            return [.rateLimits(AccountUsage.CodexLimits(snapshot))]
         case "thread/compacted":
             return [.compacted]
         case "serverRequest/resolved":

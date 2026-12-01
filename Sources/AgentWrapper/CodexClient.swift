@@ -47,6 +47,12 @@ struct CodexClient: Sendable {
         case turnEnded(error: String?, interrupted: Bool)
         case context(used: Int, limit: Int?)
         case compacted
+        /// How the account is paid for.
+        case account(plan: String, subscription: Bool)
+        /// The account's limits, each update laid over those before.
+        case limits([AgentProtocol_V1_UsageLimit])
+        /// The thread's running total.
+        case spent(AgentProtocol_V1_Usage)
         /// Something to ask the driver, under `id` (the server's request's,
         /// as JSON), answered through `answer`.
         case approval(id: String, tool: String, summary: String, inputJSON: String, toolUseID: String)
@@ -63,6 +69,9 @@ struct CodexClient: Sendable {
         case turn
         case interrupt
         case command(String)
+        /// `account/read` or `account/rateLimits/read`: what it holds is
+        /// told as it comes (CodexLine.account, .rateLimits).
+        case account
     }
 
     /// What a request of the server's waits on.
@@ -83,6 +92,8 @@ struct CodexClient: Sendable {
     private var interruptWhenStarted = false
     /// The words of a turn asked for before the thread had its id.
     private var held: String?
+    /// The account's limits as said so far (updates are sparse).
+    private var accountLimits: AccountUsage.CodexLimits?
     private var nextID = 1
     private var requests: [Int: Request] = [:]
     /// What each tool item began as, for an approval of it.
@@ -295,6 +306,15 @@ struct CodexClient: Sendable {
                 events.append(.turnEnded(error: failure, interrupted: interrupted))
             case .tokens(let used, let limit):
                 events.append(.context(used: used, limit: limit))
+            case .account(let plan, let subscription):
+                events.append(.account(plan: plan, subscription: subscription))
+            case .rateLimits(let update):
+                let merged = update.merged(over: accountLimits)
+                accountLimits = merged
+                events.append(.limits(merged.limits))
+            case .spent(let total):
+                // A subagent's thread spends on its own count.
+                if ours { events.append(.spent(total)) }
             case .compacted:
                 events.append(.compacted)
             case .failure(let message):
@@ -302,6 +322,13 @@ struct CodexClient: Sendable {
             }
         }
         return (events, lines)
+    }
+
+    /// The account's reads, once the thread is there (as Visor's host path
+    /// asks them): how it's paid for, and its limits.
+    private mutating func accountReads() -> [String] {
+        [request("account/read", [String: Any](), as: .account),
+         request("account/rateLimits/read", ["excludeResetCreditDetails": true], as: .account)]
     }
 
     private mutating func replied(_ request: Request, thread: String?, turn: String?, model: String?, error: String?,
@@ -313,6 +340,7 @@ struct CodexClient: Sendable {
             if let model, !model.isEmpty { events.append(.model(model)) }
             if resuming {
                 if let error { events.append(.notice("Codex could not resume the thread: \(error)")) }
+                lines += accountReads()
                 return
             }
             guard let thread else {
@@ -334,6 +362,7 @@ struct CodexClient: Sendable {
                 lines += self.turn(text)
                 interruptWhenStarted = interrupting
             }
+            lines += accountReads()
         case .turn:
             if let turn {
                 guard turnID != turn else { break }
@@ -347,6 +376,9 @@ struct CodexClient: Sendable {
             }
         case .interrupt:
             if let error { events.append(.notice("Codex didn't take the interrupt: \(error)")) }
+        case .account:
+            // An API key's account has no limits to read: nothing to tell.
+            break
         case .command(let name):
             events.append(.notice(error.map { "Codex: \(name): \($0)" } ?? "Codex took \(name)"))
         }

@@ -62,8 +62,9 @@ final class CodexHarnessTests: XCTestCase {
         }
     }
 
-    func run(_ turns: [[String]], resume: String = "", skipPermissions: Bool = false, relay: MCPRelay? = nil) async throws -> Run {
-        let recording = try FakeCodex.recording(turns: turns)
+    func run(_ turns: [[String]], resume: String = "", skipPermissions: Bool = false, relay: MCPRelay? = nil,
+             account: String? = nil, rateLimits: String? = nil) async throws -> Run {
+        let recording = try FakeCodex.recording(turns: turns, account: account, rateLimits: rateLimits)
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("fake-codex-\(UUID().uuidString.prefix(8)).log")
         var spec = AgentProtocol_V1_AgentSpec()
         spec.harness = "codex"
@@ -128,7 +129,8 @@ final class CodexHarnessTests: XCTestCase {
         // Started as Visor starts it: initialize, then the thread, then the
         // turn with its words, model and effort.
         let methods = try run.sent().compactMap { $0["method"] as? String }
-        XCTAssertEqual(Array(methods.prefix(4)), ["initialize", "initialized", "thread/start", "turn/start"])
+        XCTAssertEqual(Array(methods.filter { !$0.hasPrefix("account/") }.prefix(4)), ["initialize", "initialized", "thread/start", "turn/start"])
+        XCTAssertEqual(methods.filter { $0.hasPrefix("account/") }, ["account/read", "account/rateLimits/read"], "the account's reads, once the thread is there")
         let thread = try XCTUnwrap(run.sent("thread/start").first?["params"] as? [String: Any])
         XCTAssertEqual(thread["approvalPolicy"] as? String, "on-request", "it asks before acting")
         XCTAssertEqual(thread["sandbox"] as? String, "workspace-write")

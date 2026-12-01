@@ -513,6 +513,12 @@ public actor AgentCore {
                 result(output)
             case .turnEnded(let error):
                 endTurn(error: error)
+            case .account(let plan, let subscription):
+                account(plan: plan, subscription: subscription)
+            case .limits(let limits):
+                limitsSaid(limits)
+            case .spent(let total):
+                spentSoFar(total)
             case .controlAnswered(let id, let error):
                 if let model = modelChanges.removeValue(forKey: id) {
                     if let error {
@@ -620,6 +626,12 @@ public actor AgentCore {
                 now.contextCompacted = now.contextUsed
                 now.contextUsed = 0
                 tell(.state(now))
+            case .account(let plan, let subscription):
+                account(plan: plan, subscription: subscription)
+            case .limits(let limits):
+                limitsSaid(limits)
+            case .spent(let total):
+                spentSoFar(total)
             case .approval(let rpcID, let tool, let summary, let inputJSON, let toolUseID):
                 ask(rpcID: rpcID, tool: tool, summary: summary, inputJSON: inputJSON, toolUseID: toolUseID)
             case .withdrawn(let rpcID):
@@ -706,6 +718,28 @@ public actor AgentCore {
     }
 
     /// The turn's end: free, or on to the next message waiting.
+    /// How the account is paid for, told when it changes.
+    private func account(plan: String, subscription: Bool) {
+        guard now.plan != plan || now.subscription != subscription else { return }
+        now.plan = plan
+        now.subscription = subscription
+        tell(.state(now))
+    }
+
+    /// The account's limits as last said, told when they change.
+    private func limitsSaid(_ limits: [AgentProtocol_V1_UsageLimit]) {
+        guard now.limits != limits else { return }
+        now.limits = limits
+        tell(.state(now))
+    }
+
+    /// The conversation's running total, told when it changes.
+    private func spentSoFar(_ total: AgentProtocol_V1_Usage) {
+        guard !now.hasSpent || now.spent != total else { return }
+        now.spent = total
+        tell(.state(now))
+    }
+
     private func endTurn(error: String?) {
         if interrupted {
             log("the turn was interrupted")
