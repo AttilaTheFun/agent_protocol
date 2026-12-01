@@ -73,7 +73,7 @@ struct CodexClient: Sendable {
         case questions([String: String])
     }
 
-    let settings: Settings
+    var settings: Settings
     private(set) var threadID: String?
     /// The turn under way, once the server has said its id.
     private(set) var turnID: String?

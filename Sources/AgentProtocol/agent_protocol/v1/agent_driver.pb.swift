@@ -191,7 +191,8 @@ public nonisolated struct AgentProtocol_V1_WrapperHello: Sendable {
   /// 1, the stream as it was first; 2, also DriverMessage.hand_back (and so
   /// ReturnConversation). A driver sends hand_back only to a wrapper that
   /// says 2 or more, and `stop` to an older one, whose conversation then
-  /// stays where it ran.
+  /// stays where it ran. 3, also DriverMessage.model taken live: a driver
+  /// restarts an older wrapper's agent for a new model instead.
   public var `protocol`: Int32 = 0
 
   public var agent: AgentProtocol_V1_AgentID {
@@ -485,6 +486,10 @@ public nonisolated struct AgentProtocol_V1_DriverMessage: Sendable {
     set {message = .approval(newValue)}
   }
 
+  /// The model and effort for the turns from now, taken by the harness
+  /// that runs, with no restart (a wrapper whose hello says protocol 3 or
+  /// more): Claude's model at once (its effort, a launch option, only at
+  /// its next launch); Codex's both, from its next turn.
   public var model: AgentProtocol_V1_ModelChange {
     get {
       if case .model(let v)? = message {return v}
@@ -561,6 +566,10 @@ public nonisolated struct AgentProtocol_V1_DriverMessage: Sendable {
     /// Words for the agent, as a turn (queued if it is busy).
     case send(AgentProtocol_V1_Send)
     case approval(AgentProtocol_V1_Approval)
+    /// The model and effort for the turns from now, taken by the harness
+    /// that runs, with no restart (a wrapper whose hello says protocol 3 or
+    /// more): Claude's model at once (its effort, a launch option, only at
+    /// its next launch); Codex's both, from its next turn.
     case model(AgentProtocol_V1_ModelChange)
     /// Stop the turn under way.
     case interrupt(AgentProtocol_V1_Empty)

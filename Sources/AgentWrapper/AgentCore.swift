@@ -7,6 +7,9 @@ import Foundation
 public actor AgentCore {
     public let agent: AgentProtocol_V1_AgentID
     public let spec: AgentProtocol_V1_AgentSpec
+    /// The effort asked for, its spec's until a model change says another
+    /// (changeModel): Claude's takes effect at its next launch alone.
+    public private(set) var effort: String
     private let launch: HarnessLaunch
     private let log: @Sendable (String) -> Void
 
@@ -26,6 +29,9 @@ public actor AgentCore {
     private var echoTurn: String?
     /// Interrupts sent to the harness, by request id, not yet answered.
     private var interrupts: Set<String> = []
+    /// Model changes sent to Claude and not yet answered: the model each
+    /// asks for, by its request's id (changeModel).
+    private var modelChanges: [String: String] = [:]
     /// Whether the turn under way was interrupted: its end (Claude's
     /// "error_during_execution") is then the interrupt, not an error.
     private var interrupted = false
@@ -113,6 +119,7 @@ public actor AgentCore {
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.agent = agent
         self.spec = spec
+        effort = spec.effort
         self.launch = launch
         self.log = log
         now.model = spec.model
@@ -242,6 +249,53 @@ public actor AgentCore {
 
     /// The turn under way stopped, the harness kept for the next message
     /// (a message waiting begins once it has stopped). Claude is sent a
+    /// The model (and effort) for the turns from now, the conversation
+    /// carried on in the harness that runs (DriverMessage.model), never a
+    /// restart: Claude is sent a `set_model` control request (ClaudeLine.setModel)
+    /// and its model is told once it has answered; Codex takes both on its
+    /// next `turn/start`, told at once. Claude's effort is a launch option
+    /// (`--effort`) it can't change while it runs: only its spec is kept,
+    /// for a later launch. An empty model or effort leaves it as it is.
+    /// Whether anything was changed.
+    @discardableResult
+    public func changeModel(_ model: String, effort: String) -> Bool {
+        guard endedBecause == nil else { return false }
+        var changed = false
+        if !effort.isEmpty, effort != self.effort {
+            self.effort = effort
+            changed = true
+        }
+        if var client = codex {
+            if !model.isEmpty { client.settings.model = model }
+            if !effort.isEmpty { client.settings.effort = effort }
+            codex = client
+            if !model.isEmpty, now.model != model {
+                now.model = model
+                tell(.state(now))
+                changed = true
+            }
+            log("Codex's model \(client.settings.model.isEmpty ? "as it was" : client.settings.model), effort \(client.settings.effort.isEmpty ? "as it was" : client.settings.effort), from its next turn")
+            return changed
+        }
+        guard !model.isEmpty, model != now.model else { return changed }
+        if echoing {
+            now.model = model
+            tell(.state(now))
+            return true
+        }
+        guard let input else { return changed }
+        let id = "set-model-" + UUID().uuidString.lowercased()
+        modelChanges[id] = model
+        do {
+            try input.write(contentsOf: Data((ClaudeLine.setModel(requestID: id, model: model) + "\n").utf8))
+        } catch {
+            modelChanges[id] = nil
+            log("the model change couldn't be sent: \(error)")
+            return changed
+        }
+        return true
+    }
+
     /// control request on its stdin, as Claude Code's SDKs send one
     /// (ClaudeLine.interrupt); it answers it, then ends the turn with its
     /// result. The echo harness's turn just ends, unanswered. Whether there
@@ -460,6 +514,16 @@ public actor AgentCore {
             case .turnEnded(let error):
                 endTurn(error: error)
             case .controlAnswered(let id, let error):
+                if let model = modelChanges.removeValue(forKey: id) {
+                    if let error {
+                        log("Claude didn't take the model \(model): \(error)")
+                    } else if now.model != model {
+                        log("Claude's model is \(model) from now")
+                        now.model = model
+                        tell(.state(now))
+                    }
+                    break
+                }
                 guard interrupts.remove(id) != nil else { break }
                 if let error {
                     interrupted = false

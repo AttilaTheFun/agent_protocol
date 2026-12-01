@@ -75,7 +75,7 @@ final class DriverLinkTests: XCTestCase {
             XCTAssertEqual(said.agent.uuid, "a2")
             XCTAssertEqual(said.spec.title, "Linked")
             XCTAssertEqual(said.hostName, "test-host")
-            XCTAssertEqual(said.protocol, 2, "it takes a hand-back")
+            XCTAssertEqual(said.protocol, 3, "it takes a hand-back, and a model change live")
             await core.stop(grace: .milliseconds(200))
             _ = await core.ended()
             await linking.value
