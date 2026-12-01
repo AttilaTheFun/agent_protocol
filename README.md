@@ -402,6 +402,10 @@ driver's own computer, and, when the agent asks before acting
   once, and must be prompted and answered once (Visor does, since
   visor#438). Drop the prompt on `approval_withdrawn`.
 - A driver that serves MCP is taken to answer approvals too.
+- Show each `WrapperMessage.failure` to the session's user: a turn ended
+  in error, not by an interrupt, in the harness's words (Claude's "Not
+  logged in · Please run /login" when its sign-in has gone). The state
+  ending the turn follows it.
 
 **What a driver does to move a session back**: send `hand_back` (to a
 wrapper whose hello said protocol 2 or more, else `stop`), and take its
