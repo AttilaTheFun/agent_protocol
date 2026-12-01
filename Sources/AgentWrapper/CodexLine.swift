@@ -268,8 +268,11 @@ public enum CodexLine: Sendable, Equatable {
             let used = ((usage["last"] as? [String: Any])?["totalTokens"] as? Int) ?? (usage["totalTokens"] as? Int) ?? 0
             var lines: [CodexLine] = []
             if used > 0 { lines.append(.tokens(used: used, limit: usage["modelContextWindow"] as? Int ?? usage["contextWindow"] as? Int)) }
-            // The thread's total: what it has spent.
-            if let total = usage["total"] as? [String: Any] { lines.append(.spent(AccountUsage.codexSpent(total))) }
+            // The thread's total: what it has spent (nothing yet, nothing said).
+            if let total = usage["total"] as? [String: Any] {
+                let spent = AccountUsage.codexSpent(total)
+                if spent.input > 0 || spent.output > 0 { lines.append(.spent(spent)) }
+            }
             return lines
         case "account/rateLimits/updated":
             guard let snapshot = params["rateLimits"] as? [String: Any] else { return [] }

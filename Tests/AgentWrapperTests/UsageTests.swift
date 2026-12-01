@@ -100,6 +100,12 @@ extension CodexHarnessTests {
             #"{"method":"turn/completed","params":{"threadId":"$THREAD","turn":{"id":"$TURN","items":[],"status":"completed","error":null}}}"#,
         ]
         let run = try await run([turn], account: account, rateLimits: limits)
+        // The account's reads answered (once the thread is there) before
+        // the turn, whose update is laid over them.
+        for _ in 0..<250 where await run.core.state.limits.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let read = await run.core.state
+        XCTAssertEqual(read.plan, "ChatGPT Pro", "told from account/read, before any turn")
+        XCTAssertEqual(read.limits.first?.used ?? 0, 0.25, accuracy: 1e-9)
         await run.core.send(id: "m1", text: "hi")
         _ = await states(of: run)
         let state = await run.core.state
