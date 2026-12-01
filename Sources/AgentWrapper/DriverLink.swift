@@ -20,8 +20,9 @@ import GRPCNIOTransportHTTP2
 public struct DriverLink: Sendable {
     /// What the wrapper understands (WrapperHello.protocol): 2, the
     /// hand-back too; 3, a model change (DriverMessage.model) taken live,
-    /// without a restart; 4, a side question (DriverMessage.side_question).
-    public static let protocolVersion: Int32 = 4
+    /// without a restart; 4, a side question (DriverMessage.side_question);
+    /// 5, the memory guard (AgentSpec.memory_limit, DriverMessage.memory_limit).
+    public static let protocolVersion: Int32 = 5
 
     public let host: String
     public let port: Int
@@ -105,6 +106,7 @@ public struct DriverLink: Sendable {
                         case .ended(let why): sending.yield(.with { $0.ended = why })
                         case .failure(let words): sending.yield(.with { $0.failure = words })
                         case .sideAnswer(let answer): sending.yield(.with { $0.sideAnswer = answer })
+                        case .notice(let words): sending.yield(.with { $0.notice = words })
                         }
                     }
                     sending.finish()
@@ -127,6 +129,7 @@ public struct DriverLink: Sendable {
                     case .interrupt: await core.interrupt()
                     case .model(let change): await core.changeModel(change.model, effort: change.effort)
                     case .sideQuestion(let asked): await core.askSide(asked)
+                    case .memoryLimit(let bytes): await core.setMemoryLimit(bytes)
                     case .token(let fresh): token.replace(with: fresh)
                     case .mcp(let answer): await relay?.take(answer)
                     case .approval(let approval): await relay?.take(approval)

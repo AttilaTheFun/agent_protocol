@@ -193,7 +193,8 @@ public nonisolated struct AgentProtocol_V1_WrapperHello: Sendable {
   /// says 2 or more, and `stop` to an older one, whose conversation then
   /// stays where it ran. 3, also DriverMessage.model taken live: a driver
   /// restarts an older wrapper's agent for a new model instead. 4, also
-  /// DriverMessage.side_question.
+  /// DriverMessage.side_question. 5, also the memory guard
+  /// (AgentSpec.memory_limit, DriverMessage.memory_limit).
   public var `protocol`: Int32 = 0
 
   public var agent: AgentProtocol_V1_AgentID {
@@ -345,6 +346,16 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     set {message = .sideAnswer(newValue)}
   }
 
+  /// Something for the session's user that isn't a row: what the memory
+  /// guard stopped, and why.
+  public var notice: String {
+    get {
+      if case .notice(let v)? = message {return v}
+      return String()
+    }
+    set {message = .notice(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Message: Equatable, Sendable {
@@ -377,6 +388,9 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     case failure(String)
     /// The answer to a DriverMessage.side_question, by its id.
     case sideAnswer(AgentProtocol_V1_SideAnswer)
+    /// Something for the session's user that isn't a row: what the memory
+    /// guard stopped, and why.
+    case notice(String)
 
   }
 
@@ -585,6 +599,17 @@ public nonisolated struct AgentProtocol_V1_DriverMessage: Sendable {
     set {message = .sideQuestion(newValue)}
   }
 
+  /// A new memory limit for the agent and what it runs, in bytes (0: no
+  /// limit), in place of its spec's (AgentSpec.memory_limit). Only to a
+  /// wrapper whose hello says protocol 5 or more.
+  public var memoryLimit: UInt64 {
+    get {
+      if case .memoryLimit(let v)? = message {return v}
+      return 0
+    }
+    set {message = .memoryLimit(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Message: Equatable, Sendable {
@@ -622,6 +647,10 @@ public nonisolated struct AgentProtocol_V1_DriverMessage: Sendable {
     /// side_answer of the same id. Only to a wrapper whose hello says
     /// protocol 4 or more.
     case sideQuestion(AgentProtocol_V1_SideQuestion)
+    /// A new memory limit for the agent and what it runs, in bytes (0: no
+    /// limit), in place of its spec's (AgentSpec.memory_limit). Only to a
+    /// wrapper whose hello says protocol 5 or more.
+    case memoryLimit(UInt64)
 
   }
 
@@ -1053,7 +1082,7 @@ nonisolated extension AgentProtocol_V1_WrapperHello: SwiftProtobuf.Message, Swif
 
 nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WrapperMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0\u{1}failure\0\u{3}side_answer\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0\u{1}failure\0\u{3}side_answer\0\u{1}notice\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1184,6 +1213,14 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
           self.message = .sideAnswer(v)
         }
       }()
+      case 12: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.message != nil {try decoder.handleConflictingOneOf()}
+          self.message = .notice(v)
+        }
+      }()
       default: break
       }
     }
@@ -1238,6 +1275,10 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
     case .sideAnswer?: try {
       guard case .sideAnswer(let v)? = self.message else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    }()
+    case .notice?: try {
+      guard case .notice(let v)? = self.message else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 12)
     }()
     case nil: break
     }
@@ -1418,7 +1459,7 @@ nonisolated extension AgentProtocol_V1_Entries: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension AgentProtocol_V1_DriverMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DriverMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}send\0\u{1}approval\0\u{1}model\0\u{1}interrupt\0\u{1}stop\0\u{1}acknowledged\0\u{1}token\0\u{1}mcp\0\u{3}hand_back\0\u{3}side_question\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}send\0\u{1}approval\0\u{1}model\0\u{1}interrupt\0\u{1}stop\0\u{1}acknowledged\0\u{1}token\0\u{1}mcp\0\u{3}hand_back\0\u{3}side_question\0\u{3}memory_limit\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1546,6 +1587,14 @@ nonisolated extension AgentProtocol_V1_DriverMessage: SwiftProtobuf.Message, Swi
           self.message = .sideQuestion(v)
         }
       }()
+      case 11: try {
+        var v: UInt64?
+        try decoder.decodeSingularUInt64Field(value: &v)
+        if let v = v {
+          if self.message != nil {try decoder.handleConflictingOneOf()}
+          self.message = .memoryLimit(v)
+        }
+      }()
       default: break
       }
     }
@@ -1596,6 +1645,10 @@ nonisolated extension AgentProtocol_V1_DriverMessage: SwiftProtobuf.Message, Swi
     case .sideQuestion?: try {
       guard case .sideQuestion(let v)? = self.message else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+    }()
+    case .memoryLimit?: try {
+      guard case .memoryLimit(let v)? = self.message else { preconditionFailure() }
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 11)
     }()
     case nil: break
     }

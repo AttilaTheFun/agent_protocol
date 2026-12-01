@@ -31,10 +31,11 @@ final class EchoAndOptionsTests: XCTestCase {
     }
 
     func testARunnersEnvironmentIsTheJob() throws {
-        let job = #"{"agent":"u1","dispatcherURL":"http://d:7434","title":"Fix it","prompt":"Begin","harness":"echo","model":"m","repository":"o/r","ref":"main","labels":["bug"],"workingDirectory":"/w","driverURL":"http://v:7434"}"#
+        let job = #"{"agent":"u1","dispatcherURL":"http://d:7434","title":"Fix it","prompt":"Begin","harness":"echo","model":"m","repository":"o/r","ref":"main","labels":["bug"],"workingDirectory":"/w","driverURL":"http://v:7434","memoryLimit":8589934592}"#
         let options = try WrapperOptions(arguments: [], environment: [
             "AGENT_ID": "u1@http://d:7434", "AGENT_JOB": job, "AGENT_DISPATCHER_URL": "http://d:7434", "AGENT_RUNNER": "mini",
         ])
+        XCTAssertEqual(options.spec.memoryLimit, 8 << 30, "the memory guard's limit")
         XCTAssertEqual(options.agent.uuid, "u1")
         XCTAssertEqual(options.agent.dispatcherURL, "http://d:7434")
         XCTAssertEqual(options.spec.title, "Fix it")

@@ -17,4 +17,7 @@ public enum WrapperOutput: Sendable, Equatable {
     /// A side question's answer, or why there is none
     /// (WrapperMessage.side_answer).
     case sideAnswer(AgentProtocol_V1_SideAnswer)
+    /// Something for the session's user that isn't a row (what the memory
+    /// guard stopped): WrapperMessage.notice.
+    case notice(String)
 }
