@@ -38,6 +38,11 @@ message AgentSpec {
   bool skip_permissions = 8;
   // Free-form labels (repository, issue, branch, …).
   map<string, string> labels = 9;
+  // The most memory the agent and everything it runs may use together,
+  // in bytes (0: no limit): past it, the wrapper's memory guard stops the
+  // process holding the most, as Visor's host path does, and says so
+  // (WrapperMessage.notice).
+  uint64 memory_limit = 10;
 }
 
 // A row of the conversation, as the harness's log has it.
@@ -176,6 +181,10 @@ message EphemeralState {
   // said (Claude's background_tasks_changed): a command, a monitor, a
   // subagent sent off. Empty when nothing runs there.
   repeated BackgroundTask background = 16;
+  // The memory the agent and everything it runs hold together, in bytes,
+  // as the wrapper's memory guard last weighed it (told when it changes by
+  // more than a little). 0 until weighed.
+  uint64 memory = 17;
 }
 
 // Something an agent runs in the background.

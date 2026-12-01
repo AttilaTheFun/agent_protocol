@@ -35,6 +35,10 @@ public actor AgentCore {
     /// Side questions sent to Claude and not yet answered: each one's id,
     /// by its control request's.
     private var sideQuestions: [String: String] = [:]
+    /// The memory guard (MemoryGuard): its limit, and what it last told.
+    private var memoryGuard: MemoryGuard
+    /// How often the harness and what it runs are weighed.
+    private let memoryInterval: Duration
     /// Whether the turn under way was interrupted: its end (Claude's
     /// "error_during_execution") is then the interrupt, not an error.
     private var interrupted = false
@@ -119,9 +123,11 @@ public actor AgentCore {
     /// over its app server): the relay that asks Claude's of the driver.
     /// With none, they are declined.
     public init(agent: AgentProtocol_V1_AgentID, spec: AgentProtocol_V1_AgentSpec, launch: HarnessLaunch, approvals relay: MCPRelay? = nil,
-                log: @escaping @Sendable (String) -> Void = { _ in }) {
+                memoryInterval: Duration = .seconds(5), log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.agent = agent
         self.spec = spec
+        memoryGuard = MemoryGuard(limit: spec.memoryLimit)
+        self.memoryInterval = memoryInterval
         effort = spec.effort
         self.launch = launch
         self.log = log
@@ -206,6 +212,12 @@ public actor AgentCore {
         }
         self.process = process
         input = stdin.fileHandleForWriting
+        let pid = process.processIdentifier
+        Task { [weak self] in
+            while let self, await self.guardMemory(of: pid) {
+                try? await Task.sleep(for: self.memoryInterval)
+            }
+        }
         if let settings = launch.codex {
             // Codex says what it does as it begins, as Claude's partial
             // messages do.
@@ -287,6 +299,35 @@ public actor AgentCore {
             $0.answer = answer ?? ""
             $0.failure = answer == nil ? (failure ?? "No answer came.") : ""
         }))
+    }
+
+    /// The harness and what it runs weighed (MemoryGuard): the total told
+    /// when it has moved, and past the limit the largest asked to stop,
+    /// then made to. Whether to weigh again (the harness still runs).
+    private func guardMemory(of pid: Int32) -> Bool {
+        guard endedBecause == nil, let process, process.isRunning, process.processIdentifier == pid else { return false }
+        let (total, step) = memoryGuard.weigh(ProcessTree(root: pid), root: pid)
+        if let total, now.memory != total {
+            now.memory = total
+            tell(.state(now))
+        }
+        switch step {
+        case .stop(let target, let notice):
+            kill(target, SIGTERM)
+            log(notice)
+            tell(.notice(notice))
+        case .kill(let target):
+            kill(target, SIGKILL)
+        case nil:
+            break
+        }
+        return true
+    }
+
+    /// A new memory limit, in place of its spec's (DriverMessage.memory_limit).
+    public func setMemoryLimit(_ bytes: UInt64) {
+        memoryGuard.limit = bytes
+        log("the memory limit is \(bytes == 0 ? "none" : MemoryGuard.gigabytes(bytes)) from now")
     }
 
     /// The model (and effort) for the turns from now, the conversation

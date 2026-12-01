@@ -94,7 +94,8 @@ message WrapperHello {
   // says 2 or more, and `stop` to an older one, whose conversation then
   // stays where it ran. 3, also DriverMessage.model taken live: a driver
   // restarts an older wrapper's agent for a new model instead. 4, also
-  // DriverMessage.side_question.
+  // DriverMessage.side_question. 5, also the memory guard
+  // (AgentSpec.memory_limit, DriverMessage.memory_limit).
   int32 protocol = 1;
   AgentID agent = 2;
   AgentSpec spec = 3;
@@ -138,6 +139,9 @@ message WrapperMessage {
     string failure = 10;
     // The answer to a DriverMessage.side_question, by its id.
     SideAnswer side_answer = 11;
+    // Something for the session's user that isn't a row: what the memory
+    // guard stopped, and why.
+    string notice = 12;
   }
 }
 
@@ -227,6 +231,10 @@ message DriverMessage {
     // side_answer of the same id. Only to a wrapper whose hello says
     // protocol 4 or more.
     SideQuestion side_question = 10;
+    // A new memory limit for the agent and what it runs, in bytes (0: no
+    // limit), in place of its spec's (AgentSpec.memory_limit). Only to a
+    // wrapper whose hello says protocol 5 or more.
+    uint64 memory_limit = 11;
   }
 }
 
