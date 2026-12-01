@@ -459,7 +459,7 @@ struct CodexClient: Sendable {
                 return
             }
             sides[thread] = (id, nil, nil)
-            lines.append(request("turn/start", ["threadId": thread, "input": [["type": "text", "text": prompt]]], as: .sideTurn(id: id)))
+            lines.append(self.request("turn/start", ["threadId": thread, "input": [["type": "text", "text": prompt]]], as: .sideTurn(id: id)))
         case .sideTurn(let id):
             guard let error, let thread = sides.first(where: { $0.value.id == id })?.key else { return }
             finishSide(thread, failure: error, events: &events, lines: &lines)
