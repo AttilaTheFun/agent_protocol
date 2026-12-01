@@ -8,7 +8,8 @@ import Foundation
 /// - `AGENT_JOB`: the job as JSON, `{agent, dispatcherURL, title, prompt,
 ///   sourceURL, repository, ref, harness?, model?, effort?, labels,
 ///   workingDirectory?, driverURL?, resumeSessionID?, sources?,
-///   skipPermissions?}`, where `sources` is `[{repository, ref, name}]` and
+///   skipPermissions?, memoryLimit?}`, `memoryLimit` the memory guard's
+///   limit in bytes (AgentSpec.memory_limit; absent or 0, none), where `sources` is `[{repository, ref, name}]` and
 ///   `skipPermissions` is Job.skip_permissions, there only when the job has
 ///   it (it has presence): true, the agent acts without asking; false, it
 ///   asks (its approvals go to its driver); absent (a dispatcher that
@@ -167,6 +168,8 @@ public struct WrapperOptions: Sendable, Equatable {
         for label in object["labels"] as? [String] ?? [] { spec.labels[label] = "" }
         if !string("driverURL").isEmpty { driverURL = string("driverURL") }
         if !string("resumeSessionID").isEmpty { spec.resumeSessionID = string("resumeSessionID") }
+        // The memory guard's limit, in bytes (AgentSpec.memory_limit).
+        if let limit = object["memoryLimit"] as? NSNumber, limit.int64Value > 0 { spec.memoryLimit = UInt64(limit.int64Value) }
         // Job.skip_permissions: true acts, false asks; absent asks too,
         // unless `--skip-permissions` (read after, an override) says act.
         spec.skipPermissions = Self.skipsPermissions(object["skipPermissions"]) ?? false
