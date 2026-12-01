@@ -37,9 +37,8 @@ public enum ResumePreparation {
     /// the driver had none, or all were there already).
     public static func fetchConversation(driverURL: String, agent: AgentProtocol_V1_AgentID, workingDirectory: String,
                                          harness: String, token: AgentToken = AgentToken(), into folder: URL) async throws -> Int {
-        guard let components = URLComponents(string: driverURL), components.scheme == "http",
-              let host = components.host, !host.isEmpty else { throw Problem.badDriver(driverURL) }
-        let transport = try HTTP2ClientTransport.Posix(target: .dns(host: host, port: components.port ?? 80), transportSecurity: .plaintext)
+        guard let address = DriverAddress(driverURL) else { throw Problem.badDriver(driverURL) }
+        let transport = try HTTP2ClientTransport.Posix(target: address.target, transportSecurity: .plaintext)
         let request = AgentProtocol_V1_ConversationRequest.with {
             $0.agent = agent
             $0.workingDirectory = workingDirectory

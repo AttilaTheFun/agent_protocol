@@ -118,11 +118,11 @@ let signals = [SIGTERM, SIGINT].map { number in
 
 if let url = options.driverURL {
     guard let link = DriverLink(url: url, core: core, hostName: ProcessInfo.processInfo.hostName, token: token, relay: relay, log: log) else {
-        log("AGENT_DRIVER_URL isn't http://host:port: \(url)")
+        log("AGENT_DRIVER_URL isn't http://host:port or unix:///path: \(url)")
         finish(2)
     }
     Task { await link.run() }
-    log("driver \(link.host):\(link.port)")
+    log("driver \(link.address)")
 }
 
 // Started, once the harness has a session.
