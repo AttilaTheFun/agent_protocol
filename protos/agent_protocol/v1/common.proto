@@ -159,6 +159,48 @@ message EphemeralState {
   // it: the tokens it held before (context_used is 0 until the next
   // request's). 0 otherwise.
   int64 context_compacted = 11;
+  // What its conversation has spent so far: its harness's running total
+  // (Claude's at each turn's result, Codex's thread's), which only grows
+  // while the conversation goes on. Unset before the first.
+  Usage spent = 12;
+  // How its account is paid for, in words ("Subscription", "API key",
+  // "ChatGPT Pro"), and whether by a subscription rather than by the
+  // token. Empty until the harness has said.
+  string plan = 13;
+  bool subscription = 14;
+  // Its account's limits as last said (Claude's rate_limit_event, Codex's
+  // account/rateLimits): a subscription's rolling windows, the five-hour
+  // and the weekly first, then any balance. Empty until said.
+  repeated UsageLimit limits = 15;
+}
+
+// Tokens and cost a conversation has spent.
+message Usage {
+  // Sent to the model, those read from its cache included.
+  int64 input = 1;
+  // Of `input`, those read from the cache.
+  int64 cached = 2;
+  int64 output = 3;
+  // Dollars, where the harness prices its turns (Claude Code: on a
+  // subscription, what they would have cost at API prices). Unset where
+  // it doesn't (Codex).
+  optional double cost = 4;
+}
+
+// One of an account's limits: a window's share used and when it starts
+// over, or a balance left.
+message UsageLimit {
+  // In words: "5-hour", "Weekly", "Weekly (Opus)", "Credits".
+  string name = 1;
+  // The share used, 0 to 1; unset for a balance with no ceiling.
+  optional double used = 2;
+  // When it starts over, seconds since 1970; unset when it doesn't.
+  optional double resets = 3;
+  // What is left, and the most there is, in `unit`; unset for a share.
+  optional double left = 4;
+  optional double total = 5;
+  // "dollars" or "credits", with `left`; empty otherwise.
+  string unit = 6;
 }
 
 // A permission the agent asks for (a tool call to allow or refuse).

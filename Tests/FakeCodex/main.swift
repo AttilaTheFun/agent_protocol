@@ -14,6 +14,9 @@
 //   under way until it is interrupted: `turn/interrupt` ends it,
 //   `turn/completed` with status "interrupted".
 //
+// - `account` and `rateLimits`, optional: what `account/read` and
+//   `account/rateLimits/read` answer with (`{}` without).
+//
 // `turn/start` is answered at once with its turn (`turn-<n>`);
 // `thread/compact/start` with `{}`, then `thread/compacted`; anything else
 // with `{}`.
@@ -105,6 +108,10 @@ struct FakeCodex {
             answer(id, ["turn": ["id": turn, "items": [Any](), "status": "inProgress", "error": NSNull()]])
             let turns = self.turns
             if !turns.isEmpty { play(turn: turn, lines: turns[min(started, turns.count) - 1]) }
+        case "account/read":
+            answer(id, recording["account"] as? [String: Any] ?? [:])
+        case "account/rateLimits/read":
+            answer(id, recording["rateLimits"] as? [String: Any] ?? [:])
         case "turn/interrupt":
             answer(id, [:])
             if let turn = hanging {

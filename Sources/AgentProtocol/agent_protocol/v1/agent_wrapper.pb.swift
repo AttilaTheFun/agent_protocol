@@ -36,60 +36,53 @@ public nonisolated struct AgentProtocol_V1_StatusRequest: Sendable {
   public init() {}
 }
 
-public nonisolated struct AgentProtocol_V1_WrapperStatus: @unchecked Sendable {
+public nonisolated struct AgentProtocol_V1_WrapperStatus: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var agent: AgentProtocol_V1_AgentID {
-    get {_storage._agent ?? AgentProtocol_V1_AgentID()}
-    set {_uniqueStorage()._agent = newValue}
+    get {_agent ?? AgentProtocol_V1_AgentID()}
+    set {_agent = newValue}
   }
   /// Returns true if `agent` has been explicitly set.
-  public var hasAgent: Bool {_storage._agent != nil}
+  public var hasAgent: Bool {self._agent != nil}
   /// Clears the value of `agent`. Subsequent reads from it will return its default value.
-  public mutating func clearAgent() {_uniqueStorage()._agent = nil}
+  public mutating func clearAgent() {self._agent = nil}
 
   public var spec: AgentProtocol_V1_AgentSpec {
-    get {_storage._spec ?? AgentProtocol_V1_AgentSpec()}
-    set {_uniqueStorage()._spec = newValue}
+    get {_spec ?? AgentProtocol_V1_AgentSpec()}
+    set {_spec = newValue}
   }
   /// Returns true if `spec` has been explicitly set.
-  public var hasSpec: Bool {_storage._spec != nil}
+  public var hasSpec: Bool {self._spec != nil}
   /// Clears the value of `spec`. Subsequent reads from it will return its default value.
-  public mutating func clearSpec() {_uniqueStorage()._spec = nil}
+  public mutating func clearSpec() {self._spec = nil}
 
-  public var sessionID: String {
-    get {_storage._sessionID}
-    set {_uniqueStorage()._sessionID = newValue}
-  }
+  public var sessionID: String = String()
 
   public var state: AgentProtocol_V1_EphemeralState {
-    get {_storage._state ?? AgentProtocol_V1_EphemeralState()}
-    set {_uniqueStorage()._state = newValue}
+    get {_state ?? AgentProtocol_V1_EphemeralState()}
+    set {_state = newValue}
   }
   /// Returns true if `state` has been explicitly set.
-  public var hasState: Bool {_storage._state != nil}
+  public var hasState: Bool {self._state != nil}
   /// Clears the value of `state`. Subsequent reads from it will return its default value.
-  public mutating func clearState() {_uniqueStorage()._state = nil}
+  public mutating func clearState() {self._state = nil}
 
   /// Whether it is connected to its driver (when it has one).
-  public var driverConnected: Bool {
-    get {_storage._driverConnected}
-    set {_uniqueStorage()._driverConnected = newValue}
-  }
+  public var driverConnected: Bool = false
 
   /// Set once the agent has ended: why.
-  public var ended: String {
-    get {_storage._ended}
-    set {_uniqueStorage()._ended = newValue}
-  }
+  public var ended: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _storage = _StorageClass.defaultInstance
+  fileprivate var _agent: AgentProtocol_V1_AgentID? = nil
+  fileprivate var _spec: AgentProtocol_V1_AgentSpec? = nil
+  fileprivate var _state: AgentProtocol_V1_EphemeralState? = nil
 }
 
 public nonisolated struct AgentProtocol_V1_WatchRequest: Sendable {
@@ -250,102 +243,56 @@ nonisolated extension AgentProtocol_V1_WrapperStatus: SwiftProtobuf.Message, Swi
   public static let protoMessageName: String = _protobuf_package + ".WrapperStatus"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agent\0\u{1}spec\0\u{3}session_id\0\u{1}state\0\u{3}driver_connected\0\u{1}ended\0")
 
-  fileprivate class _StorageClass {
-    var _agent: AgentProtocol_V1_AgentID? = nil
-    var _spec: AgentProtocol_V1_AgentSpec? = nil
-    var _sessionID: String = String()
-    var _state: AgentProtocol_V1_EphemeralState? = nil
-    var _driverConnected: Bool = false
-    var _ended: String = String()
-
-      // This property is used as the initial default value for new instances of the type.
-      // The type itself is protecting the reference to its storage via CoW semantics.
-      // This will force a copy to be made of this reference when the first mutation occurs;
-      // hence, it is safe to mark this as `nonisolated(unsafe)`.
-      static nonisolated(unsafe) let defaultInstance = _StorageClass()
-
-    private init() {}
-
-    init(copying source: _StorageClass) {
-      _agent = source._agent
-      _spec = source._spec
-      _sessionID = source._sessionID
-      _state = source._state
-      _driverConnected = source._driverConnected
-      _ended = source._ended
-    }
-  }
-
-  fileprivate mutating func _uniqueStorage() -> _StorageClass {
-    if !isKnownUniquelyReferenced(&_storage) {
-      _storage = _StorageClass(copying: _storage)
-    }
-    return _storage
-  }
-
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    _ = _uniqueStorage()
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      while let fieldNumber = try decoder.nextFieldNumber() {
-        // The use of inline closures is to circumvent an issue where the compiler
-        // allocates stack space for every case branch when no optimizations are
-        // enabled. https://github.com/apple/swift-protobuf/issues/1034
-        switch fieldNumber {
-        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._agent) }()
-        case 2: try { try decoder.decodeSingularMessageField(value: &_storage._spec) }()
-        case 3: try { try decoder.decodeSingularStringField(value: &_storage._sessionID) }()
-        case 4: try { try decoder.decodeSingularMessageField(value: &_storage._state) }()
-        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._driverConnected) }()
-        case 6: try { try decoder.decodeSingularStringField(value: &_storage._ended) }()
-        default: break
-        }
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._agent) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._spec) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._state) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.driverConnected) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.ended) }()
+      default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every if/case branch local when no optimizations
-      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-      // https://github.com/apple/swift-protobuf/issues/1182
-      try { if let v = _storage._agent {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-      } }()
-      try { if let v = _storage._spec {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
-      } }()
-      if !_storage._sessionID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._sessionID, fieldNumber: 3)
-      }
-      try { if let v = _storage._state {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
-      } }()
-      if _storage._driverConnected != false {
-        try visitor.visitSingularBoolField(value: _storage._driverConnected, fieldNumber: 5)
-      }
-      if !_storage._ended.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._ended, fieldNumber: 6)
-      }
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._agent {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._spec {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    if !self.sessionID.isEmpty {
+      try visitor.visitSingularStringField(value: self.sessionID, fieldNumber: 3)
+    }
+    try { if let v = self._state {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    if self.driverConnected != false {
+      try visitor.visitSingularBoolField(value: self.driverConnected, fieldNumber: 5)
+    }
+    if !self.ended.isEmpty {
+      try visitor.visitSingularStringField(value: self.ended, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: AgentProtocol_V1_WrapperStatus, rhs: AgentProtocol_V1_WrapperStatus) -> Bool {
-    if lhs._storage !== rhs._storage {
-      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
-        let _storage = _args.0
-        let rhs_storage = _args.1
-        if _storage._agent != rhs_storage._agent {return false}
-        if _storage._spec != rhs_storage._spec {return false}
-        if _storage._sessionID != rhs_storage._sessionID {return false}
-        if _storage._state != rhs_storage._state {return false}
-        if _storage._driverConnected != rhs_storage._driverConnected {return false}
-        if _storage._ended != rhs_storage._ended {return false}
-        return true
-      }
-      if !storagesAreEqual {return false}
-    }
+    if lhs._agent != rhs._agent {return false}
+    if lhs._spec != rhs._spec {return false}
+    if lhs.sessionID != rhs.sessionID {return false}
+    if lhs._state != rhs._state {return false}
+    if lhs.driverConnected != rhs.driverConnected {return false}
+    if lhs.ended != rhs.ended {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

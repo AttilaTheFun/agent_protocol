@@ -38,6 +38,12 @@ public enum ClaudeLine: Sendable, Equatable {
     case toolResult(TranscriptDetail.Output)
     /// The turn ended: whether in error, and why.
     case turnEnded(error: String?)
+    /// How its account is paid for (its init's `apiKeySource`).
+    case account(plan: String, subscription: Bool)
+    /// Its account's windows (a `rate_limit_event`).
+    case limits([AgentProtocol_V1_UsageLimit])
+    /// The conversation's running total, as a turn's result says it.
+    case spent(AgentProtocol_V1_Usage)
     /// Claude answered a control request of ours (an interrupt): its id,
     /// and why it failed when it did.
     case controlAnswered(requestID: String, error: String?)
@@ -66,7 +72,13 @@ public enum ClaudeLine: Sendable, Equatable {
                 return [.compacted(before: metadata["pre_tokens"] as? Int ?? 0, after: metadata["post_tokens"] as? Int)]
             }
             guard object["subtype"] as? String == "init", let session = object["session_id"] as? String else { return [] }
+            let account = (object["apiKeySource"] as? String).map { AccountUsage.claudePlan(apiKeySource: $0) }
             return [.started(sessionID: session, model: object["model"] as? String ?? "")]
+                + (account.map { [.account(plan: $0.plan, subscription: $0.subscription)] } ?? [])
+        case "rate_limit_event":
+            guard let info = object["rate_limit_info"] as? [String: Any] else { return [] }
+            let limits = AccountUsage.claudeLimits(info)
+            return limits.isEmpty ? [] : [.limits(limits)]
         case "assistant":
             guard let message = object["message"] as? [String: Any], let content = message["content"] as? [[String: Any]] else { return [] }
             let messageID = message["id"] as? String ?? UUID().uuidString
@@ -131,7 +143,9 @@ public enum ClaudeLine: Sendable, Equatable {
             return [.controlAnswered(requestID: id, error: failed ? (response["error"] as? String ?? "failed") : nil)]
         case "result":
             let failed = object["is_error"] as? Bool ?? false
-            return [.turnEnded(error: failed ? (object["result"] as? String ?? object["subtype"] as? String ?? "failed") : nil)]
+            // Its total told before the turn's end, so the end's state has it.
+            return (AccountUsage.claudeSpent(object).map { [.spent($0)] } ?? [])
+                + [.turnEnded(error: failed ? (object["result"] as? String ?? object["subtype"] as? String ?? "failed") : nil)]
         default:
             return []
         }
