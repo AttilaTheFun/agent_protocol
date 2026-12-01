@@ -44,6 +44,8 @@ public enum ClaudeLine: Sendable, Equatable {
     case limits([AgentProtocol_V1_UsageLimit])
     /// The conversation's running total, as a turn's result says it.
     case spent(AgentProtocol_V1_Usage)
+    /// What runs in the background, whole (`background_tasks_changed`).
+    case background([AgentProtocol_V1_BackgroundTask])
     /// Claude answered a control request of ours (an interrupt): its id,
     /// and why it failed when it did.
     case controlAnswered(requestID: String, error: String?)
@@ -67,6 +69,17 @@ public enum ClaudeLine: Sendable, Equatable {
         switch type {
         case "system":
             // {"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":…,"pre_tokens":N,"post_tokens"?:M,…}}
+            // {"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":…,"task_type":…,"description":…}]}
+            if object["subtype"] as? String == "background_tasks_changed", let tasks = object["tasks"] as? [[String: Any]] {
+                return [.background(tasks.compactMap { task in
+                    guard let id = task["task_id"] as? String else { return nil }
+                    var running = AgentProtocol_V1_BackgroundTask()
+                    running.id = id
+                    running.type = task["task_type"] as? String ?? ""
+                    running.description_p = task["description"] as? String ?? ""
+                    return running
+                })]
+            }
             if object["subtype"] as? String == "compact_boundary" {
                 let metadata = object["compact_metadata"] as? [String: Any] ?? [:]
                 return [.compacted(before: metadata["pre_tokens"] as? Int ?? 0, after: metadata["post_tokens"] as? Int)]
