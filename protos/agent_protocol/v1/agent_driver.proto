@@ -92,7 +92,8 @@ message WrapperHello {
   // 1, the stream as it was first; 2, also DriverMessage.hand_back (and so
   // ReturnConversation). A driver sends hand_back only to a wrapper that
   // says 2 or more, and `stop` to an older one, whose conversation then
-  // stays where it ran.
+  // stays where it ran. 3, also DriverMessage.model taken live: a driver
+  // restarts an older wrapper's agent for a new model instead.
   int32 protocol = 1;
   AgentID agent = 2;
   AgentSpec spec = 3;
@@ -192,6 +193,10 @@ message DriverMessage {
     // Words for the agent, as a turn (queued if it is busy).
     Send send = 1;
     Approval approval = 2;
+    // The model and effort for the turns from now, taken by the harness
+    // that runs, with no restart (a wrapper whose hello says protocol 3 or
+    // more): Claude's model at once (its effort, a launch option, only at
+    // its next launch); Codex's both, from its next turn.
     ModelChange model = 3;
     // Stop the turn under way.
     Empty interrupt = 4;

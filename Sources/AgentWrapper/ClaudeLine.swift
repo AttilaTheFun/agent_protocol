@@ -163,6 +163,17 @@ public enum ClaudeLine: Sendable, Equatable {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// A model change for the turns from now, as Claude Code's SDKs send it
+    /// (`setModel`, an `SDKControlSetModelRequest`): a `control_request` of
+    /// subtype `set_model`, answered with a `control_response` of the same
+    /// `request_id`. No turn begins, and the conversation carries on.
+    public static func setModel(requestID: String, model: String) -> String {
+        let request: [String: Any] = ["type": "control_request", "request_id": requestID,
+                                      "request": ["subtype": "set_model", "model": model]]
+        let data = (try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
     /// A user's turn, as `--input-format stream-json` takes it: one line.
     public static func userTurn(_ text: String) -> String {
         let turn: [String: Any] = ["type": "user", "message": ["role": "user", "content": text]]

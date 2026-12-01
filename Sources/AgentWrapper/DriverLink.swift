@@ -19,8 +19,9 @@ import GRPCNIOTransportHTTP2
 /// implement it, the network) is logged, and the agent ends anyway.
 public struct DriverLink: Sendable {
     /// What the wrapper understands (WrapperHello.protocol): 2, the
-    /// hand-back too.
-    public static let protocolVersion: Int32 = 2
+    /// hand-back too; 3, a model change (DriverMessage.model) taken live,
+    /// without a restart.
+    public static let protocolVersion: Int32 = 3
 
     public let host: String
     public let port: Int
@@ -124,7 +125,7 @@ public struct DriverLink: Sendable {
                     case .stop: await core.stop()
                     case .handBack: await core.handBack { session in await link.returnConversation(sessionID: session) }
                     case .interrupt: await core.interrupt()
-                    case .model(let change): log("driver: changing the model to \(change.model) isn't supported yet")
+                    case .model(let change): await core.changeModel(change.model, effort: change.effort)
                     case .token(let fresh): token.replace(with: fresh)
                     case .mcp(let answer): await relay?.take(answer)
                     case .approval(let approval): await relay?.take(approval)

@@ -288,7 +288,7 @@ final class HandBackTests: XCTestCase {
     }
 
     func testTheHelloSaysProtocolTwo() {
-        XCTAssertEqual(DriverLink.protocolVersion, 2, "a driver may send it hand_back")
+        XCTAssertGreaterThanOrEqual(DriverLink.protocolVersion, 2, "a driver may send it hand_back")
         let read = AgentProtocol_V1_DriverMessage.with { $0.handBack = .init() }
         guard case .handBack = try? AgentProtocol_V1_DriverMessage(serializedBytes: read.serializedBytes() as [UInt8]).message else {
             return XCTFail("hand_back goes over the wire")
