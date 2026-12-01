@@ -519,6 +519,10 @@ public actor AgentCore {
                 limitsSaid(limits)
             case .spent(let total):
                 spentSoFar(total)
+            case .background(let tasks):
+                guard now.background != tasks else { break }
+                now.background = tasks
+                tell(.state(now))
             case .controlAnswered(let id, let error):
                 if let model = modelChanges.removeValue(forKey: id) {
                     if let error {

@@ -172,6 +172,21 @@ message EphemeralState {
   // account/rateLimits): a subscription's rolling windows, the five-hour
   // and the weekly first, then any balance. Empty until said.
   repeated UsageLimit limits = 15;
+  // What it has running in the background, whole, as its harness last
+  // said (Claude's background_tasks_changed): a command, a monitor, a
+  // subagent sent off. Empty when nothing runs there.
+  repeated BackgroundTask background = 16;
+}
+
+// Something an agent runs in the background.
+message BackgroundTask {
+  // Its harness's id (a subagent's is its agent id).
+  string id = 1;
+  // What kind: "local_bash", "local_agent", "monitor", … as the harness
+  // names it.
+  string type = 2;
+  // In words, as the harness describes it.
+  string description = 3;
 }
 
 // Tokens and cost a conversation has spent.
