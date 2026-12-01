@@ -93,7 +93,8 @@ message WrapperHello {
   // ReturnConversation). A driver sends hand_back only to a wrapper that
   // says 2 or more, and `stop` to an older one, whose conversation then
   // stays where it ran. 3, also DriverMessage.model taken live: a driver
-  // restarts an older wrapper's agent for a new model instead.
+  // restarts an older wrapper's agent for a new model instead. 4, also
+  // DriverMessage.side_question.
   int32 protocol = 1;
   AgentID agent = 2;
   AgentSpec spec = 3;
@@ -135,6 +136,8 @@ message WrapperMessage {
     // "unexpected status 401 Unauthorized: …"). Its end is told as ever,
     // by the next state; this says why.
     string failure = 10;
+    // The answer to a DriverMessage.side_question, by its id.
+    SideAnswer side_answer = 11;
   }
 }
 
@@ -218,6 +221,12 @@ message DriverMessage {
     // For a session moving back from where it ran. Only to a wrapper whose
     // hello says protocol 2 or more; an older one is sent `stop`.
     HandBack hand_back = 9;
+    // A question on the side (Visor's /btw): answered from the
+    // conversation so far without touching it (Claude's side_question,
+    // Codex's ephemeral thread/fork), its answer a WrapperMessage's
+    // side_answer of the same id. Only to a wrapper whose hello says
+    // protocol 4 or more.
+    SideQuestion side_question = 10;
   }
 }
 
@@ -242,6 +251,26 @@ message Approval {
   // object: a question's answers added to AskUserQuestion's, say); empty
   // for the input as asked.
   string updated_input_json = 4;
+}
+
+// A question asked on the side, with those asked before it and their
+// answers (each copy of the conversation knows only the conversation).
+message SideQuestion {
+  string id = 1;
+  string question = 2;
+  repeated SideExchange earlier = 3;
+}
+
+message SideExchange {
+  string question = 1;
+  string answer = 2;
+}
+
+// A side question's answer, or why there is none.
+message SideAnswer {
+  string id = 1;
+  string answer = 2;
+  string failure = 3;
 }
 
 message ModelChange {

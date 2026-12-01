@@ -46,9 +46,10 @@ public enum ClaudeLine: Sendable, Equatable {
     case spent(AgentProtocol_V1_Usage)
     /// What runs in the background, whole (`background_tasks_changed`).
     case background([AgentProtocol_V1_BackgroundTask])
-    /// Claude answered a control request of ours (an interrupt): its id,
-    /// and why it failed when it did.
-    case controlAnswered(requestID: String, error: String?)
+    /// Claude answered a control request of ours (an interrupt, a model
+    /// change, a side question): its id, why it failed when it did, and
+    /// what it answered where it answers with words (a side question's).
+    case controlAnswered(requestID: String, error: String?, answer: String?)
 
     /// A block of a message under way, as it begins.
     public enum Block: Sendable, Equatable {
@@ -153,7 +154,8 @@ public enum ClaudeLine: Sendable, Equatable {
             // {"type":"control_response","response":{"subtype":"success"|"error","request_id":…,"error"?:…}}
             guard let response = object["response"] as? [String: Any], let id = response["request_id"] as? String else { return [] }
             let failed = response["subtype"] as? String == "error"
-            return [.controlAnswered(requestID: id, error: failed ? (response["error"] as? String ?? "failed") : nil)]
+            let answer = (response["response"] as? [String: Any])?["response"] as? String
+            return [.controlAnswered(requestID: id, error: failed ? (response["error"] as? String ?? "failed") : nil, answer: answer)]
         case "result":
             let failed = object["is_error"] as? Bool ?? false
             // Its total told before the turn's end, so the end's state has it.
@@ -197,6 +199,19 @@ public enum ClaudeLine: Sendable, Equatable {
     public static func setModel(requestID: String, model: String) -> String {
         let request: [String: Any] = ["type": "control_request", "request_id": requestID,
                                       "request": ["subtype": "set_model", "model": model]]
+        let data = (try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// A question on the side, as Visor's host path asks Claude Code (a
+    /// `control_request` of subtype `side_question`, with the questions
+    /// asked before it and their answers as `history`): answered with a
+    /// `control_response` whose `response.response` is the answer. The
+    /// conversation isn't touched.
+    public static func sideQuestion(requestID: String, question: String, earlier: [(question: String, answer: String)]) -> String {
+        let history = earlier.map { ["question": $0.question, "response": $0.answer] }
+        let request: [String: Any] = ["type": "control_request", "request_id": requestID,
+                                      "request": ["subtype": "side_question", "question": question, "history": history]]
         let data = (try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }

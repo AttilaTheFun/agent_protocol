@@ -15,7 +15,9 @@
 //   `turn/completed` with status "interrupted".
 //
 // - `account` and `rateLimits`, optional: what `account/read` and
-//   `account/rateLimits/read` answer with (`{}` without).
+//   `account/rateLimits/read` answer with (`{}` without);
+// - `side`, optional: the lines a turn on a copy of the thread plays
+//   (`thread/fork` answers with `fork-<n>`, `$THREAD` that copy).
 //
 // `turn/start` is answered at once with its turn (`turn-<n>`);
 // `thread/compact/start` with `{}`, then `thread/compacted`; anything else
@@ -29,6 +31,8 @@ struct FakeCodex {
     var thread: String
     var started = 0
     var hanging: String?
+    /// The copies of the thread `thread/fork` made, in order.
+    var forks: [String] = []
 
     init(recording path: String, log logPath: String) throws {
         recording = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any] ?? [:]
@@ -72,13 +76,14 @@ struct FakeCodex {
         return encode([id])
     }
 
-    mutating func play(turn: String, lines: [Any]) {
+    mutating func play(turn: String, lines: [Any], on playing: String? = nil) {
+        let on = playing ?? thread
         for case let line as [String: Any] in lines {
             if line["hang"] as? Bool == true {
                 hanging = turn
                 return
             }
-            say(Self.encode(line).replacingOccurrences(of: "$THREAD", with: thread).replacingOccurrences(of: "$TURN", with: turn))
+            say(Self.encode(line).replacingOccurrences(of: "$THREAD", with: on).replacingOccurrences(of: "$TURN", with: turn))
             if let id = Self.key(line["id"]), line["method"] != nil {
                 // A request of the server's: the wrapper's answer first.
                 while let message = next() {
@@ -102,6 +107,16 @@ struct FakeCodex {
             named["id"] = thread
             result["thread"] = named
             answer(id, result)
+        case "thread/fork":
+            let fork = "fork-\(forks.count + 1)"
+            forks.append(fork)
+            answer(id, ["thread": ["id": fork, "ephemeral": params["ephemeral"] as? Bool ?? false]])
+        case "turn/start" where forks.contains(params["threadId"] as? String ?? ""):
+            // A turn on a copy of the thread: the recording's `side` lines.
+            let fork = params["threadId"] as? String ?? ""
+            let turn = "side-turn-\(fork)"
+            answer(id, ["turn": ["id": turn, "items": [Any](), "status": "inProgress", "error": NSNull()]])
+            play(turn: turn, lines: recording["side"] as? [Any] ?? [], on: fork)
         case "turn/start":
             started += 1
             let turn = "turn-\(started)"

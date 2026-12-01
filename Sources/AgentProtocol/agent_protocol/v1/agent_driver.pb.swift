@@ -192,7 +192,8 @@ public nonisolated struct AgentProtocol_V1_WrapperHello: Sendable {
   /// ReturnConversation). A driver sends hand_back only to a wrapper that
   /// says 2 or more, and `stop` to an older one, whose conversation then
   /// stays where it ran. 3, also DriverMessage.model taken live: a driver
-  /// restarts an older wrapper's agent for a new model instead.
+  /// restarts an older wrapper's agent for a new model instead. 4, also
+  /// DriverMessage.side_question.
   public var `protocol`: Int32 = 0
 
   public var agent: AgentProtocol_V1_AgentID {
@@ -335,6 +336,15 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     set {message = .failure(newValue)}
   }
 
+  /// The answer to a DriverMessage.side_question, by its id.
+  public var sideAnswer: AgentProtocol_V1_SideAnswer {
+    get {
+      if case .sideAnswer(let v)? = message {return v}
+      return AgentProtocol_V1_SideAnswer()
+    }
+    set {message = .sideAnswer(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Message: Equatable, Sendable {
@@ -365,6 +375,8 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     /// "unexpected status 401 Unauthorized: …"). Its end is told as ever,
     /// by the next state; this says why.
     case failure(String)
+    /// The answer to a DriverMessage.side_question, by its id.
+    case sideAnswer(AgentProtocol_V1_SideAnswer)
 
   }
 
@@ -560,6 +572,19 @@ public nonisolated struct AgentProtocol_V1_DriverMessage: Sendable {
     set {message = .handBack(newValue)}
   }
 
+  /// A question on the side (Visor's /btw): answered from the
+  /// conversation so far without touching it (Claude's side_question,
+  /// Codex's ephemeral thread/fork), its answer a WrapperMessage's
+  /// side_answer of the same id. Only to a wrapper whose hello says
+  /// protocol 4 or more.
+  public var sideQuestion: AgentProtocol_V1_SideQuestion {
+    get {
+      if case .sideQuestion(let v)? = message {return v}
+      return AgentProtocol_V1_SideQuestion()
+    }
+    set {message = .sideQuestion(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Message: Equatable, Sendable {
@@ -591,6 +616,12 @@ public nonisolated struct AgentProtocol_V1_DriverMessage: Sendable {
     /// For a session moving back from where it ran. Only to a wrapper whose
     /// hello says protocol 2 or more; an older one is sent `stop`.
     case handBack(AgentProtocol_V1_HandBack)
+    /// A question on the side (Visor's /btw): answered from the
+    /// conversation so far without touching it (Claude's side_question,
+    /// Codex's ephemeral thread/fork), its answer a WrapperMessage's
+    /// side_answer of the same id. Only to a wrapper whose hello says
+    /// protocol 4 or more.
+    case sideQuestion(AgentProtocol_V1_SideQuestion)
 
   }
 
@@ -643,6 +674,55 @@ public nonisolated struct AgentProtocol_V1_Approval: Sendable {
   /// object: a question's answers added to AskUserQuestion's, say); empty
   /// for the input as asked.
   public var updatedInputJson: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// A question asked on the side, with those asked before it and their
+/// answers (each copy of the conversation knows only the conversation).
+public nonisolated struct AgentProtocol_V1_SideQuestion: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var question: String = String()
+
+  public var earlier: [AgentProtocol_V1_SideExchange] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct AgentProtocol_V1_SideExchange: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var question: String = String()
+
+  public var answer: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// A side question's answer, or why there is none.
+public nonisolated struct AgentProtocol_V1_SideAnswer: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  public var answer: String = String()
+
+  public var failure: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -973,7 +1053,7 @@ nonisolated extension AgentProtocol_V1_WrapperHello: SwiftProtobuf.Message, Swif
 
 nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WrapperMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0\u{1}failure\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0\u{1}failure\0\u{3}side_answer\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1091,6 +1171,19 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
           self.message = .failure(v)
         }
       }()
+      case 11: try {
+        var v: AgentProtocol_V1_SideAnswer?
+        var hadOneofValue = false
+        if let current = self.message {
+          hadOneofValue = true
+          if case .sideAnswer(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.message = .sideAnswer(v)
+        }
+      }()
       default: break
       }
     }
@@ -1141,6 +1234,10 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
     case .failure?: try {
       guard case .failure(let v)? = self.message else { preconditionFailure() }
       try visitor.visitSingularStringField(value: v, fieldNumber: 10)
+    }()
+    case .sideAnswer?: try {
+      guard case .sideAnswer(let v)? = self.message else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
     }()
     case nil: break
     }
@@ -1321,7 +1418,7 @@ nonisolated extension AgentProtocol_V1_Entries: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension AgentProtocol_V1_DriverMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DriverMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}send\0\u{1}approval\0\u{1}model\0\u{1}interrupt\0\u{1}stop\0\u{1}acknowledged\0\u{1}token\0\u{1}mcp\0\u{3}hand_back\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}send\0\u{1}approval\0\u{1}model\0\u{1}interrupt\0\u{1}stop\0\u{1}acknowledged\0\u{1}token\0\u{1}mcp\0\u{3}hand_back\0\u{3}side_question\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1436,6 +1533,19 @@ nonisolated extension AgentProtocol_V1_DriverMessage: SwiftProtobuf.Message, Swi
           self.message = .handBack(v)
         }
       }()
+      case 10: try {
+        var v: AgentProtocol_V1_SideQuestion?
+        var hadOneofValue = false
+        if let current = self.message {
+          hadOneofValue = true
+          if case .sideQuestion(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.message = .sideQuestion(v)
+        }
+      }()
       default: break
       }
     }
@@ -1482,6 +1592,10 @@ nonisolated extension AgentProtocol_V1_DriverMessage: SwiftProtobuf.Message, Swi
     case .handBack?: try {
       guard case .handBack(let v)? = self.message else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+    }()
+    case .sideQuestion?: try {
+      guard case .sideQuestion(let v)? = self.message else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
     }()
     case nil: break
     }
@@ -1594,6 +1708,121 @@ nonisolated extension AgentProtocol_V1_Approval: SwiftProtobuf.Message, SwiftPro
     if lhs.allow != rhs.allow {return false}
     if lhs.reason != rhs.reason {return false}
     if lhs.updatedInputJson != rhs.updatedInputJson {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_SideQuestion: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SideQuestion"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}question\0\u{1}earlier\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.question) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.earlier) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.question.isEmpty {
+      try visitor.visitSingularStringField(value: self.question, fieldNumber: 2)
+    }
+    if !self.earlier.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.earlier, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_SideQuestion, rhs: AgentProtocol_V1_SideQuestion) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.question != rhs.question {return false}
+    if lhs.earlier != rhs.earlier {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_SideExchange: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SideExchange"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}question\0\u{1}answer\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.question) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.answer) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.question.isEmpty {
+      try visitor.visitSingularStringField(value: self.question, fieldNumber: 1)
+    }
+    if !self.answer.isEmpty {
+      try visitor.visitSingularStringField(value: self.answer, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_SideExchange, rhs: AgentProtocol_V1_SideExchange) -> Bool {
+    if lhs.question != rhs.question {return false}
+    if lhs.answer != rhs.answer {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_SideAnswer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SideAnswer"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}answer\0\u{1}failure\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.answer) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.failure) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.answer.isEmpty {
+      try visitor.visitSingularStringField(value: self.answer, fieldNumber: 2)
+    }
+    if !self.failure.isEmpty {
+      try visitor.visitSingularStringField(value: self.failure, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_SideAnswer, rhs: AgentProtocol_V1_SideAnswer) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.answer != rhs.answer {return false}
+    if lhs.failure != rhs.failure {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
