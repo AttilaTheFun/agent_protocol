@@ -63,8 +63,8 @@ final class CodexHarnessTests: XCTestCase {
     }
 
     func run(_ turns: [[String]], resume: String = "", skipPermissions: Bool = false, relay: MCPRelay? = nil,
-             account: String? = nil, rateLimits: String? = nil) async throws -> Run {
-        let recording = try FakeCodex.recording(turns: turns, account: account, rateLimits: rateLimits)
+             account: String? = nil, rateLimits: String? = nil, side: [String]? = nil) async throws -> Run {
+        let recording = try FakeCodex.recording(turns: turns, account: account, rateLimits: rateLimits, side: side)
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("fake-codex-\(UUID().uuidString.prefix(8)).log")
         var spec = AgentProtocol_V1_AgentSpec()
         spec.harness = "codex"

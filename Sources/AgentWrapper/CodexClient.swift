@@ -54,6 +54,8 @@ struct CodexClient: Sendable {
         case limits([AgentProtocol_V1_UsageLimit])
         /// The thread's running total.
         case spent(AgentProtocol_V1_Usage)
+        /// A side question's answer, or why there is none.
+        case sideAnswer(id: String, answer: String?, failure: String?)
         /// Something to ask the driver, under `id` (the server's request's,
         /// as JSON), answered through `answer`.
         case approval(id: String, tool: String, summary: String, inputJSON: String, toolUseID: String)
@@ -73,6 +75,12 @@ struct CodexClient: Sendable {
         /// `account/read` or `account/rateLimits/read`: what it holds is
         /// told as it comes (CodexLine.account, .rateLimits).
         case account
+        /// A side question's copy of the thread (`thread/fork`), and the
+        /// turn it asks there.
+        case sideFork(id: String, prompt: String)
+        case sideTurn(id: String)
+        /// One whose answer means nothing (`thread/unsubscribe`).
+        case ignored
     }
 
     /// What a request of the server's waits on.
@@ -95,6 +103,16 @@ struct CodexClient: Sendable {
     private var held: String?
     /// The account's limits as said so far (updates are sparse).
     private var accountLimits: AccountUsage.CodexLimits?
+    /// Side questions' copies of the thread while their turns run, by
+    /// thread: the question's id, and what it has said so far.
+    private var sides: [String: (id: String, answer: String?, failure: String?)] = [:]
+
+    /// What a side question's copy of the thread is told besides the
+    /// question (as Visor's host path tells it).
+    static let sideInstructions = """
+        This is a side question about the conversation so far, asked while the work goes on elsewhere. \
+        Answer it briefly from what you already know, without running commands, using tools or changing anything.
+        """
     private var nextID = 1
     private var requests: [Int: Request] = [:]
     /// What each tool item began as, for an approval of it.
@@ -224,6 +242,25 @@ struct CodexClient: Sendable {
         var events: [Event] = []
         var lines: [String] = []
         for output in said {
+            // A side question's copy of the thread: its answer, kept apart
+            // from the session's (its requests are answered as any other).
+            if let thread, sides[thread] != nil {
+                switch output {
+                case .messageCompleted(_, let text):
+                    sides[thread]?.answer = text
+                    continue
+                case .failure(let message):
+                    sides[thread]?.failure = message
+                    continue
+                case .turnCompleted(_, let failure, _):
+                    finishSide(thread, failure: failure, events: &events, lines: &lines)
+                    continue
+                case .reply, .approval, .questions, .asked, .resolved:
+                    break
+                default:
+                    continue
+                }
+            }
             switch output {
             case .reply(let id, let thread, let turn, let model, let error):
                 guard let request = requests.removeValue(forKey: id) else { continue }
@@ -325,6 +362,42 @@ struct CodexClient: Sendable {
         return (events, lines)
     }
 
+    /// A question on the side, as Visor's host path asks Codex: on a
+    /// throwaway copy of the thread (`thread/fork`, ephemeral, its turns
+    /// left out, read-only), a turn of its own there whose last message is
+    /// the answer; the session's thread isn't touched. The lines to write,
+    /// or why it can't be asked.
+    mutating func askSide(id: String, question: String, earlier: [(question: String, answer: String)]) -> (lines: [String], failure: String?) {
+        guard let threadID else { return ([], "Nothing to ask about yet: the conversation hasn't begun.") }
+        var params = threadParams()
+        params["threadId"] = threadID
+        params["ephemeral"] = true
+        params["excludeTurns"] = true
+        params["sandbox"] = "read-only"
+        params["developerInstructions"] = Self.sideInstructions
+        return ([request("thread/fork", params, as: .sideFork(id: id, prompt: Self.sidePrompt(question, after: earlier)))], nil)
+    }
+
+    /// The question, after the ones asked on the side before it and their
+    /// answers: each copy of the thread knows only the conversation.
+    static func sidePrompt(_ question: String, after earlier: [(question: String, answer: String)]) -> String {
+        let asked = earlier.map { "Q: \($0.question)\nA: \($0.answer)" }
+        guard !asked.isEmpty else { return question }
+        return "Asked on the side before this:\n\n" + asked.joined(separator: "\n\n") + "\n\nNow: " + question
+    }
+
+    /// A side question's copy of the thread is done: its answer told, and
+    /// the copy let go (it was never written down).
+    private mutating func finishSide(_ thread: String, failure: String?, events: inout [Event], lines: inout [String]) {
+        guard let side = sides.removeValue(forKey: thread) else { return }
+        if let answer = side.answer, !answer.isEmpty {
+            events.append(.sideAnswer(id: side.id, answer: answer, failure: nil))
+        } else {
+            events.append(.sideAnswer(id: side.id, answer: nil, failure: failure ?? side.failure ?? "Codex gave no answer."))
+        }
+        lines.append(request("thread/unsubscribe", ["threadId": thread], as: .ignored))
+    }
+
     /// The account's reads, once the thread is there (as Visor's host path
     /// asks them): how it's paid for, and its limits.
     private mutating func accountReads() -> [String] {
@@ -377,9 +450,19 @@ struct CodexClient: Sendable {
             }
         case .interrupt:
             if let error { events.append(.notice("Codex didn't take the interrupt: \(error)")) }
-        case .account:
+        case .account, .ignored:
             // An API key's account has no limits to read: nothing to tell.
             break
+        case .sideFork(let id, let prompt):
+            guard let thread else {
+                events.append(.sideAnswer(id: id, answer: nil, failure: "Codex could not ask on the side: \(error ?? "no thread came back")"))
+                return
+            }
+            sides[thread] = (id, nil, nil)
+            lines.append(request("turn/start", ["threadId": thread, "input": [["type": "text", "text": prompt]]], as: .sideTurn(id: id)))
+        case .sideTurn(let id):
+            guard let error, let thread = sides.first(where: { $0.value.id == id })?.key else { return }
+            finishSide(thread, failure: error, events: &events, lines: &lines)
         case .command(let name):
             events.append(.notice(error.map { "Codex: \(name): \($0)" } ?? "Codex took \(name)"))
         }

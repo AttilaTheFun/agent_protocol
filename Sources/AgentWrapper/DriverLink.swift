@@ -20,8 +20,8 @@ import GRPCNIOTransportHTTP2
 public struct DriverLink: Sendable {
     /// What the wrapper understands (WrapperHello.protocol): 2, the
     /// hand-back too; 3, a model change (DriverMessage.model) taken live,
-    /// without a restart.
-    public static let protocolVersion: Int32 = 3
+    /// without a restart; 4, a side question (DriverMessage.side_question).
+    public static let protocolVersion: Int32 = 4
 
     public let host: String
     public let port: Int
@@ -104,6 +104,7 @@ public struct DriverLink: Sendable {
                         case .sessionID(let id): sending.yield(.with { $0.sessionID = id })
                         case .ended(let why): sending.yield(.with { $0.ended = why })
                         case .failure(let words): sending.yield(.with { $0.failure = words })
+                        case .sideAnswer(let answer): sending.yield(.with { $0.sideAnswer = answer })
                         }
                     }
                     sending.finish()
@@ -125,6 +126,7 @@ public struct DriverLink: Sendable {
                     case .handBack: await core.handBack { session in await link.returnConversation(sessionID: session) }
                     case .interrupt: await core.interrupt()
                     case .model(let change): await core.changeModel(change.model, effort: change.effort)
+                    case .sideQuestion(let asked): await core.askSide(asked)
                     case .token(let fresh): token.replace(with: fresh)
                     case .mcp(let answer): await relay?.take(answer)
                     case .approval(let approval): await relay?.take(approval)

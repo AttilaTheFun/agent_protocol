@@ -14,4 +14,7 @@ public enum WrapperOutput: Sendable, Equatable {
     /// A turn ended in error, not by an interrupt: what the harness said
     /// (WrapperMessage.failure). The state that ends the turn comes after.
     case failure(String)
+    /// A side question's answer, or why there is none
+    /// (WrapperMessage.side_answer).
+    case sideAnswer(AgentProtocol_V1_SideAnswer)
 }

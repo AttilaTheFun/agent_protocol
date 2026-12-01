@@ -23,12 +23,14 @@ enum FakeCodex {
 
     /// A recording as a temporary file: its path. `thread` and each of the
     /// turns' lines are JSON.
-    static func recording(thread: String = threadStarted, turns: [[String]], account: String? = nil, rateLimits: String? = nil) throws -> String {
+    static func recording(thread: String = threadStarted, turns: [[String]], account: String? = nil, rateLimits: String? = nil,
+                          side: [String]? = nil) throws -> String {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("codex-recording-\(UUID().uuidString.prefix(8)).json")
         func parsed(_ json: String) throws -> Any { try JSONSerialization.jsonObject(with: Data(json.utf8)) }
         var object: [String: Any] = ["thread": try parsed(thread), "turns": try turns.map { try $0.map(parsed) }]
         if let account { object["account"] = try parsed(account) }
         if let rateLimits { object["rateLimits"] = try parsed(rateLimits) }
+        if let side { object["side"] = try side.map(parsed) }
         try JSONSerialization.data(withJSONObject: object).write(to: file)
         return file.path
     }

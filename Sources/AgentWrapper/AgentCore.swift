@@ -32,6 +32,9 @@ public actor AgentCore {
     /// Model changes sent to Claude and not yet answered: the model each
     /// asks for, by its request's id (changeModel).
     private var modelChanges: [String: String] = [:]
+    /// Side questions sent to Claude and not yet answered: each one's id,
+    /// by its control request's.
+    private var sideQuestions: [String: String] = [:]
     /// Whether the turn under way was interrupted: its end (Claude's
     /// "error_during_execution") is then the interrupt, not an error.
     private var interrupted = false
@@ -249,6 +252,43 @@ public actor AgentCore {
 
     /// The turn under way stopped, the harness kept for the next message
     /// (a message waiting begins once it has stopped). Claude is sent a
+    /// A question on the side (DriverMessage.side_question), answered from
+    /// the conversation so far without touching it, its answer told
+    /// (WrapperOutput.sideAnswer) by the question's id: Claude's
+    /// `side_question` control request, as Visor's host path asks it;
+    /// Codex's ephemeral copy of the thread, a turn of its own there
+    /// (CodexClient.askSide). One that can't be asked is answered with
+    /// why.
+    public func askSide(_ asked: AgentProtocol_V1_SideQuestion) {
+        let earlier = asked.earlier.map { (question: $0.question, answer: $0.answer) }
+        guard endedBecause == nil else { return sideAnswered(asked.id, answer: nil, failure: "The agent has ended.") }
+        if echoing { return sideAnswered(asked.id, answer: "echo: " + asked.question, failure: nil) }
+        if var client = codex {
+            let (lines, failure) = client.askSide(id: asked.id, question: asked.question, earlier: earlier)
+            codex = client
+            if let failure { return sideAnswered(asked.id, answer: nil, failure: failure) }
+            write(lines)
+            return
+        }
+        guard let input else { return sideAnswered(asked.id, answer: nil, failure: "The agent isn't running.") }
+        let request = "side-" + UUID().uuidString.lowercased()
+        sideQuestions[request] = asked.id
+        do {
+            try input.write(contentsOf: Data((ClaudeLine.sideQuestion(requestID: request, question: asked.question, earlier: earlier) + "\n").utf8))
+        } catch {
+            sideQuestions[request] = nil
+            sideAnswered(asked.id, answer: nil, failure: "The question couldn't be sent: \(error)")
+        }
+    }
+
+    private func sideAnswered(_ id: String, answer: String?, failure: String?) {
+        tell(.sideAnswer(.with {
+            $0.id = id
+            $0.answer = answer ?? ""
+            $0.failure = answer == nil ? (failure ?? "No answer came.") : ""
+        }))
+    }
+
     /// The model (and effort) for the turns from now, the conversation
     /// carried on in the harness that runs (DriverMessage.model), never a
     /// restart: Claude is sent a `set_model` control request (ClaudeLine.setModel)
@@ -523,7 +563,11 @@ public actor AgentCore {
                 guard now.background != tasks else { break }
                 now.background = tasks
                 tell(.state(now))
-            case .controlAnswered(let id, let error):
+            case .controlAnswered(let id, let error, let answer):
+                if let side = sideQuestions.removeValue(forKey: id) {
+                    sideAnswered(side, answer: error == nil ? answer : nil, failure: error ?? (answer == nil ? "Claude had no answer." : nil))
+                    break
+                }
                 if let model = modelChanges.removeValue(forKey: id) {
                     if let error {
                         log("Claude didn't take the model \(model): \(error)")
@@ -634,6 +678,8 @@ public actor AgentCore {
                 account(plan: plan, subscription: subscription)
             case .limits(let limits):
                 limitsSaid(limits)
+            case .sideAnswer(let id, let answer, let failure):
+                sideAnswered(id, answer: answer, failure: failure)
             case .spent(let total):
                 spentSoFar(total)
             case .approval(let rpcID, let tool, let summary, let inputJSON, let toolUseID):
