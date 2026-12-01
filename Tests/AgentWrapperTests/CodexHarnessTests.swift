@@ -140,12 +140,12 @@ final class CodexHarnessTests: XCTestCase {
     }
 
     /// The real thing, signed out: the retries aren't the end, the failure
-    /// is; no rows but the message.
+    /// is, told with Codex's words before the end; no rows but the message.
     func testASignedOutTurnFails() async throws {
         let run = try await run([Self.signedOut])
         await run.core.send(id: "m1", text: "hi")
-        let states = await states(of: run)
-        XCTAssertEqual(states, ["busy", "idle"])
+        let said = await TurnFailureTests.told(run.watching)
+        XCTAssertEqual(said, ["busy", "failure: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header", "idle"])
         let rows = Self.words(await run.core.entries)
         XCTAssertEqual(rows, ["user: hi"])
         // Free for the next message.

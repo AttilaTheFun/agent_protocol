@@ -322,6 +322,18 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     set {message = .image(newValue)}
   }
 
+  /// A turn ended in error, not by an interrupt: what the harness said,
+  /// for its user (Claude's "Not logged in · Please run /login", Codex's
+  /// "unexpected status 401 Unauthorized: …"). Its end is told as ever,
+  /// by the next state; this says why.
+  public var failure: String {
+    get {
+      if case .failure(let v)? = message {return v}
+      return String()
+    }
+    set {message = .failure(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Message: Equatable, Sendable {
@@ -347,6 +359,11 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     /// each picture once on each connection, before the first row on it
     /// that names it.
     case image(AgentProtocol_V1_ImagePart)
+    /// A turn ended in error, not by an interrupt: what the harness said,
+    /// for its user (Claude's "Not logged in · Please run /login", Codex's
+    /// "unexpected status 401 Unauthorized: …"). Its end is told as ever,
+    /// by the next state; this says why.
+    case failure(String)
 
   }
 
@@ -947,7 +964,7 @@ nonisolated extension AgentProtocol_V1_WrapperHello: SwiftProtobuf.Message, Swif
 
 nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WrapperMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0\u{1}failure\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1057,6 +1074,14 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
           self.message = .image(v)
         }
       }()
+      case 10: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.message != nil {try decoder.handleConflictingOneOf()}
+          self.message = .failure(v)
+        }
+      }()
       default: break
       }
     }
@@ -1103,6 +1128,10 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
     case .image?: try {
       guard case .image(let v)? = self.message else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+    }()
+    case .failure?: try {
+      guard case .failure(let v)? = self.message else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
     }()
     case nil: break
     }

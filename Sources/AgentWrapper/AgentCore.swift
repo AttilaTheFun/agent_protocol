@@ -647,6 +647,9 @@ public actor AgentCore {
             log("the turn was interrupted")
         } else if let error {
             log("turn ended in error: \(error)")
+            // Said to its user, as the host path says it (a sign-in
+            // expired: "Please run /login"), before the state ending it.
+            tell(.failure(error))
         }
         interrupted = false
         now.busy = false

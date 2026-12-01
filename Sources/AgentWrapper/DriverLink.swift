@@ -103,6 +103,7 @@ public struct DriverLink: Sendable {
                         case .state(let state): sending.yield(.with { $0.state = state })
                         case .sessionID(let id): sending.yield(.with { $0.sessionID = id })
                         case .ended(let why): sending.yield(.with { $0.ended = why })
+                        case .failure(let words): sending.yield(.with { $0.failure = words })
                         }
                     }
                     sending.finish()

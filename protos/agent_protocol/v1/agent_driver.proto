@@ -129,6 +129,11 @@ message WrapperMessage {
     // each picture once on each connection, before the first row on it
     // that names it.
     ImagePart image = 9;
+    // A turn ended in error, not by an interrupt: what the harness said,
+    // for its user (Claude's "Not logged in · Please run /login", Codex's
+    // "unexpected status 401 Unauthorized: …"). Its end is told as ever,
+    // by the next state; this says why.
+    string failure = 10;
   }
 }
 

@@ -11,4 +11,7 @@ public enum WrapperOutput: Sendable, Equatable {
     case sessionID(String)
     /// The agent ended: why.
     case ended(String)
+    /// A turn ended in error, not by an interrupt: what the harness said
+    /// (WrapperMessage.failure). The state that ends the turn comes after.
+    case failure(String)
 }
