@@ -83,10 +83,43 @@ final class DriverLinkTests: XCTestCase {
         }
     }
 
+    /// A native session's wrapper reaches its driver at a socket file
+    /// (`unix:///path`), as Visor gives it one: the same stream, no port.
+    func testTheWrapperReachesItsDriverAtASocketFile() async throws {
+        let folder = URL(fileURLWithPath: "/tmp/dl-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("driver.sock").path
+        let driver = TestDriver()
+        let transport = HTTP2ServerTransport.Posix(address: .unixDomainSocket(path: path), transportSecurity: .plaintext)
+        try await withGRPCServer(transport: transport, services: [driver]) { server in
+            _ = try await transport.listeningAddress
+            var spec = AgentProtocol_V1_AgentSpec()
+            spec.harness = "claude"
+            var agent = AgentProtocol_V1_AgentID()
+            agent.uuid = "a3"
+            agent.dispatcherURL = "unix://" + path
+            let core = AgentCore(agent: agent, spec: spec, launch: HarnessLaunch(executable: FakeClaude.path, arguments: []))
+            try await core.start()
+            let link = try XCTUnwrap(DriverLink(url: "unix://" + path, core: core, hostName: "test-host"))
+            XCTAssertEqual(link.address.description, path)
+            let linking = Task { await link.run() }
+            for _ in 0..<200 where !driver.answered { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(driver.answered, "the agent's answer came up the stream over the socket file")
+            await core.stop(grace: .milliseconds(200))
+            _ = await core.ended()
+            await linking.value
+            server.beginGracefulShutdown()
+        }
+    }
+
     func testOnlyAPlainHTTPAddressIsADriver() {
         let core = AgentCore(agent: .init(), spec: .init(), launch: HarnessLaunch(executable: "/bin/true", arguments: []))
         XCTAssertNil(DriverLink(url: "https://example.com", core: core, hostName: "h"))
         XCTAssertNil(DriverLink(url: "not a url", core: core, hostName: "h"))
-        XCTAssertEqual(DriverLink(url: "http://visor.local:7433", core: core, hostName: "h")?.port, 7433)
+        XCTAssertNil(DriverLink(url: "unix://relative/driver.sock", core: core, hostName: "h"), "a socket's path is absolute")
+        XCTAssertNil(DriverLink(url: "unix:", core: core, hostName: "h"))
+        XCTAssertEqual(DriverLink(url: "http://visor.local:7433", core: core, hostName: "h")?.address.place, .tcp(host: "visor.local", port: 7433))
+        XCTAssertEqual(DriverLink(url: "unix:///tmp/visor/driver.sock", core: core, hostName: "h")?.address.place, .socket(path: "/tmp/visor/driver.sock"))
     }
 }

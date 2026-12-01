@@ -8,18 +8,17 @@ import GRPCNIOTransportHTTP2
 /// showing the agent's token (AgentToken). A runner releases a job its
 /// wrapper ends without reporting.
 public struct DispatcherReports: Sendable {
-    public let host: String
-    public let port: Int
+    /// Where its dispatcher is (DriverAddress).
+    public let address: DriverAddress
     let agent: AgentProtocol_V1_AgentID
     let runner: String
     let token: AgentToken
 
-    /// Nil for an address that isn't `http://host:port`.
+    /// Nil for an address that isn't `http://host:port` or `unix:///path`
+    /// (DriverAddress).
     public init?(url: String, agent: AgentProtocol_V1_AgentID, runner: String, token: AgentToken = AgentToken()) {
-        guard let components = URLComponents(string: url), components.scheme == "http", let host = components.host, !host.isEmpty
-        else { return nil }
-        self.host = host
-        port = components.port ?? 80
+        guard let address = DriverAddress(url) else { return nil }
+        self.address = address
         self.agent = agent
         self.runner = runner
         self.token = token
@@ -40,7 +39,7 @@ public struct DispatcherReports: Sendable {
     private func send(_ event: AgentProtocol_V1_JobReport) async throws {
         var report = event
         report.agent = agent
-        let transport = try HTTP2ClientTransport.Posix(target: .dns(host: host, port: port), transportSecurity: .plaintext)
+        let transport = try HTTP2ClientTransport.Posix(target: address.target, transportSecurity: .plaintext)
         let metadata = token.metadata
         try await withGRPCClient(transport: transport) { client in
             _ = try await AgentProtocol_V1_AgentDispatcher.Client(wrapping: client).report(report, metadata: metadata)
