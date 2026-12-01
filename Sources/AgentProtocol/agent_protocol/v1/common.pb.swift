@@ -77,6 +77,12 @@ public nonisolated struct AgentProtocol_V1_AgentSpec: Sendable {
   /// Free-form labels (repository, issue, branch, …).
   public var labels: Dictionary<String,String> = [:]
 
+  /// The most memory the agent and everything it runs may use together,
+  /// in bytes (0: no limit): past it, the wrapper's memory guard stops the
+  /// process holding the most, as Visor's host path does, and says so
+  /// (WrapperMessage.notice).
+  public var memoryLimit: UInt64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -439,6 +445,14 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: @unchecked Sendable {
     set {_uniqueStorage()._background = newValue}
   }
 
+  /// The memory the agent and everything it runs hold together, in bytes,
+  /// as the wrapper's memory guard last weighed it (told when it changes by
+  /// more than a little). 0 until weighed.
+  public var memory: UInt64 {
+    get {_storage._memory}
+    set {_uniqueStorage()._memory = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -627,7 +641,7 @@ nonisolated extension AgentProtocol_V1_AgentID: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentSpec"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}harness\0\u{1}model\0\u{1}effort\0\u{3}working_directory\0\u{1}prompt\0\u{1}title\0\u{3}resume_session_id\0\u{3}skip_permissions\0\u{1}labels\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}harness\0\u{1}model\0\u{1}effort\0\u{3}working_directory\0\u{1}prompt\0\u{1}title\0\u{3}resume_session_id\0\u{3}skip_permissions\0\u{1}labels\0\u{3}memory_limit\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -644,6 +658,7 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
       case 7: try { try decoder.decodeSingularStringField(value: &self.resumeSessionID) }()
       case 8: try { try decoder.decodeSingularBoolField(value: &self.skipPermissions) }()
       case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.labels) }()
+      case 10: try { try decoder.decodeSingularUInt64Field(value: &self.memoryLimit) }()
       default: break
       }
     }
@@ -677,6 +692,9 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
     if !self.labels.isEmpty {
       try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.labels, fieldNumber: 9)
     }
+    if self.memoryLimit != 0 {
+      try visitor.visitSingularUInt64Field(value: self.memoryLimit, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -690,6 +708,7 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
     if lhs.resumeSessionID != rhs.resumeSessionID {return false}
     if lhs.skipPermissions != rhs.skipPermissions {return false}
     if lhs.labels != rhs.labels {return false}
+    if lhs.memoryLimit != rhs.memoryLimit {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1061,7 +1080,7 @@ nonisolated extension AgentProtocol_V1_Subagent: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EphemeralState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0\u{1}spent\0\u{1}plan\0\u{1}subscription\0\u{1}limits\0\u{1}background\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0\u{1}spent\0\u{1}plan\0\u{1}subscription\0\u{1}limits\0\u{1}background\0\u{1}memory\0")
 
   fileprivate class _StorageClass {
     var _busy: Bool = false
@@ -1080,6 +1099,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
     var _subscription: Bool = false
     var _limits: [AgentProtocol_V1_UsageLimit] = []
     var _background: [AgentProtocol_V1_BackgroundTask] = []
+    var _memory: UInt64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1106,6 +1126,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       _subscription = source._subscription
       _limits = source._limits
       _background = source._background
+      _memory = source._memory
     }
   }
 
@@ -1140,6 +1161,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
         case 14: try { try decoder.decodeSingularBoolField(value: &_storage._subscription) }()
         case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._limits) }()
         case 16: try { try decoder.decodeRepeatedMessageField(value: &_storage._background) }()
+        case 17: try { try decoder.decodeSingularUInt64Field(value: &_storage._memory) }()
         default: break
         }
       }
@@ -1200,6 +1222,9 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       if !_storage._background.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._background, fieldNumber: 16)
       }
+      if _storage._memory != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._memory, fieldNumber: 17)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1225,6 +1250,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
         if _storage._subscription != rhs_storage._subscription {return false}
         if _storage._limits != rhs_storage._limits {return false}
         if _storage._background != rhs_storage._background {return false}
+        if _storage._memory != rhs_storage._memory {return false}
         return true
       }
       if !storagesAreEqual {return false}
