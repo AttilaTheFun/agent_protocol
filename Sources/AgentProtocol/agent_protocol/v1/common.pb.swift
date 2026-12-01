@@ -431,11 +431,40 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: @unchecked Sendable {
     set {_uniqueStorage()._limits = newValue}
   }
 
+  /// What it has running in the background, whole, as its harness last
+  /// said (Claude's background_tasks_changed): a command, a monitor, a
+  /// subagent sent off. Empty when nothing runs there.
+  public var background: [AgentProtocol_V1_BackgroundTask] {
+    get {_storage._background}
+    set {_uniqueStorage()._background = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Something an agent runs in the background.
+public nonisolated struct AgentProtocol_V1_BackgroundTask: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Its harness's id (a subagent's is its agent id).
+  public var id: String = String()
+
+  /// What kind: "local_bash", "local_agent", "monitor", … as the harness
+  /// names it.
+  public var type: String = String()
+
+  /// In words, as the harness describes it.
+  public var description_p: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// Tokens and cost a conversation has spent.
@@ -1032,7 +1061,7 @@ nonisolated extension AgentProtocol_V1_Subagent: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EphemeralState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0\u{1}spent\0\u{1}plan\0\u{1}subscription\0\u{1}limits\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0\u{1}spent\0\u{1}plan\0\u{1}subscription\0\u{1}limits\0\u{1}background\0")
 
   fileprivate class _StorageClass {
     var _busy: Bool = false
@@ -1050,6 +1079,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
     var _plan: String = String()
     var _subscription: Bool = false
     var _limits: [AgentProtocol_V1_UsageLimit] = []
+    var _background: [AgentProtocol_V1_BackgroundTask] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1075,6 +1105,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       _plan = source._plan
       _subscription = source._subscription
       _limits = source._limits
+      _background = source._background
     }
   }
 
@@ -1108,6 +1139,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._plan) }()
         case 14: try { try decoder.decodeSingularBoolField(value: &_storage._subscription) }()
         case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._limits) }()
+        case 16: try { try decoder.decodeRepeatedMessageField(value: &_storage._background) }()
         default: break
         }
       }
@@ -1165,6 +1197,9 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       if !_storage._limits.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._limits, fieldNumber: 15)
       }
+      if !_storage._background.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._background, fieldNumber: 16)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1189,10 +1224,51 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
         if _storage._plan != rhs_storage._plan {return false}
         if _storage._subscription != rhs_storage._subscription {return false}
         if _storage._limits != rhs_storage._limits {return false}
+        if _storage._background != rhs_storage._background {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_BackgroundTask: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".BackgroundTask"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}type\0\u{1}description\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.type) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.type.isEmpty {
+      try visitor.visitSingularStringField(value: self.type, fieldNumber: 2)
+    }
+    if !self.description_p.isEmpty {
+      try visitor.visitSingularStringField(value: self.description_p, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_BackgroundTask, rhs: AgentProtocol_V1_BackgroundTask) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.type != rhs.type {return false}
+    if lhs.description_p != rhs.description_p {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
