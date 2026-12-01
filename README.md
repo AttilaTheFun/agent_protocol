@@ -97,7 +97,9 @@ It runs the harness (Claude Code in print mode, stream JSON both ways; or
 Codex's app server with `--harness codex`), sends its first prompt, and
 takes later messages from its driver. It ends when the agent does.
 `AGENT_WRAPPER_CLAUDE` stands in for `claude` and `AGENT_WRAPPER_CODEX` for
-`codex`, as the tests' stand-ins do.
+`codex`, as the tests' stand-ins do. `agent-wrapper --version` says its
+version (its release's), which its hello carries too (`WrapperHello.version`);
+a release is proposed only when `WrapperVersion.current` is its version.
 
 **Codex** runs as Visor's server ran it (CodexAppServerProcess):
 `codex app-server -c features.default_mode_request_user_input=true -c

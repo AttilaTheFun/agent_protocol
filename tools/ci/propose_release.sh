@@ -34,6 +34,10 @@ done
 printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
     || { echo "::error::not a version, MAJOR.MINOR.PATCH: $version"; exit 1; }
 tag="v$version"
+# The wrapper says its version (agent-wrapper --version, its hello): the
+# release's, or it isn't proposed.
+said="$(sed -n 's/^ *public static let current = "\(.*\)"$/\1/p' Sources/AgentWrapper/WrapperVersion.swift)"
+[ "$said" = "$version" ] || { echo "::error::WrapperVersion.current is \"$said\", not $version: set it to the release's version first"; exit 1; }
 newest="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)"
 if [ -n "$newest" ]; then
     later="$(printf '%s\n%s\n' "$newest" "$tag" | sort -V | tail -1)"

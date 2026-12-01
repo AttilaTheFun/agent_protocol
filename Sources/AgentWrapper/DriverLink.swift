@@ -195,6 +195,7 @@ public struct DriverLink: Sendable {
         hello.agent = core.agent
         hello.spec = core.spec
         hello.hostName = hostName
+        hello.version = WrapperVersion.current
         return hello
     }
 }
