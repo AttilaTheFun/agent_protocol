@@ -91,7 +91,7 @@ final class MemoryGuardTests: XCTestCase {
             return (notices, heaviest)
         }
         let timeout = Task {
-            try await Task.sleep(for: .seconds(20))
+            try await Task.sleep(for: .seconds(30))
             watch.cancel()
         }
         let (notices, heaviest) = await watch.value
@@ -100,7 +100,11 @@ final class MemoryGuardTests: XCTestCase {
         XCTAssertTrue(notices.first?.hasPrefix("Visor stopped python") == true, "the command, not the agent: \(notices)")
         XCTAssertGreaterThan(heaviest, 120 * Self.mb, "the total told as it grew")
         let rows = await core.entries.map(\.text)
-        XCTAssertTrue(rows.contains { $0.hasPrefix("the command ended: -15") || $0.hasPrefix("the command ended: 143") }, "stopped by SIGTERM; the agent went on: \(rows)")
+        // Asked to stop (SIGTERM), or made to five seconds later (SIGKILL)
+        // where it ignores that (as a command started under a runner that
+        // ignores SIGTERM does): either way, stopped, and the agent goes on.
+        let stopped = ["-15", "143", "-9", "137"].map { "the command ended: " + $0 }
+        XCTAssertTrue(rows.contains { stopped.contains($0) }, "stopped; the agent went on: \(rows)")
         await core.stop(grace: .milliseconds(200))
     }
 }
