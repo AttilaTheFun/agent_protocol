@@ -1,3 +1,4 @@
+import AgentProtocol
 import Foundation
 
 /// One line of Codex's app server (`codex app-server`, JSON-RPC a line on

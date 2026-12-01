@@ -6,7 +6,7 @@
 import AgentProtocol
 import Foundation
 
-enum AccountUsage {
+public enum AccountUsage {
     // MARK: Claude
 
     /// A result's running total: its models' tokens (cache reads and
@@ -91,7 +91,7 @@ enum AccountUsage {
     /// What Codex says of its account's limits: a ChatGPT plan's rolling
     /// windows and its credits. Updates are sparse (a field left out is not
     /// cleared, only not said), so each is laid over what came before.
-    struct CodexLimits: Sendable, Equatable {
+    public struct CodexLimits: Sendable, Equatable {
         struct Window: Sendable, Equatable {
             let usedPercent: Double
             let minutes: Int?

@@ -1,3 +1,4 @@
+import AgentProtocol
 import Foundation
 
 /// The wrapper's side of Codex's app server, as Visor's
