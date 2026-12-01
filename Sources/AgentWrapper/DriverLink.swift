@@ -72,7 +72,6 @@ public struct DriverLink: Sendable {
         let transport = try HTTP2ClientTransport.Posix(target: .dns(host: host, port: port), transportSecurity: .plaintext)
         let core = self.core
         let hello = await helloMessage()
-        let log = self.log
         let token = self.token
         let relay = self.relay
         let link = self
