@@ -327,47 +327,210 @@ public nonisolated struct AgentProtocol_V1_Subagent: Sendable {
 }
 
 /// What isn't in the log: what the agent is doing now.
-public nonisolated struct AgentProtocol_V1_EphemeralState: Sendable {
+public nonisolated struct AgentProtocol_V1_EphemeralState: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var busy: Bool = false
+  public var busy: Bool {
+    get {_storage._busy}
+    set {_uniqueStorage()._busy = newValue}
+  }
 
-  public var thinking: Bool = false
+  public var thinking: Bool {
+    get {_storage._thinking}
+    set {_uniqueStorage()._thinking = newValue}
+  }
 
   /// A line on what it is doing ("Running tests").
-  public var activity: String = String()
+  public var activity: String {
+    get {_storage._activity}
+    set {_uniqueStorage()._activity = newValue}
+  }
 
-  public var tools: [AgentProtocol_V1_ToolCall] = []
+  public var tools: [AgentProtocol_V1_ToolCall] {
+    get {_storage._tools}
+    set {_uniqueStorage()._tools = newValue}
+  }
 
-  public var subagents: [AgentProtocol_V1_Subagent] = []
+  public var subagents: [AgentProtocol_V1_Subagent] {
+    get {_storage._subagents}
+    set {_uniqueStorage()._subagents = newValue}
+  }
 
   /// Messages waiting for its turn to end, in order.
-  public var queued: [String] = []
+  public var queued: [String] {
+    get {_storage._queued}
+    set {_uniqueStorage()._queued = newValue}
+  }
 
   /// The model it says it is using.
-  public var model: String = String()
+  public var model: String {
+    get {_storage._model}
+    set {_uniqueStorage()._model = newValue}
+  }
 
   /// The tokens its last request carried (its context), and the model's
   /// window when the wrapper knows it; 0 when not known.
-  public var contextUsed: Int64 = 0
+  public var contextUsed: Int64 {
+    get {_storage._contextUsed}
+    set {_uniqueStorage()._contextUsed = newValue}
+  }
 
-  public var contextLimit: Int64 = 0
+  public var contextLimit: Int64 {
+    get {_storage._contextLimit}
+    set {_uniqueStorage()._contextLimit = newValue}
+  }
 
   /// Its reply is being written: words have begun coming since it last
   /// thought or called a tool.
-  public var responding: Bool = false
+  public var responding: Bool {
+    get {_storage._responding}
+    set {_uniqueStorage()._responding = newValue}
+  }
 
   /// It compacted its context without saying its size after (one that
   /// says sets context_used at once), and no request since has measured
   /// it: the tokens it held before (context_used is 0 until the next
   /// request's). 0 otherwise.
-  public var contextCompacted: Int64 = 0
+  public var contextCompacted: Int64 {
+    get {_storage._contextCompacted}
+    set {_uniqueStorage()._contextCompacted = newValue}
+  }
+
+  /// What its conversation has spent so far: its harness's running total
+  /// (Claude's at each turn's result, Codex's thread's), which only grows
+  /// while the conversation goes on. Unset before the first.
+  public var spent: AgentProtocol_V1_Usage {
+    get {_storage._spent ?? AgentProtocol_V1_Usage()}
+    set {_uniqueStorage()._spent = newValue}
+  }
+  /// Returns true if `spent` has been explicitly set.
+  public var hasSpent: Bool {_storage._spent != nil}
+  /// Clears the value of `spent`. Subsequent reads from it will return its default value.
+  public mutating func clearSpent() {_uniqueStorage()._spent = nil}
+
+  /// How its account is paid for, in words ("Subscription", "API key",
+  /// "ChatGPT Pro"), and whether by a subscription rather than by the
+  /// token. Empty until the harness has said.
+  public var plan: String {
+    get {_storage._plan}
+    set {_uniqueStorage()._plan = newValue}
+  }
+
+  public var subscription: Bool {
+    get {_storage._subscription}
+    set {_uniqueStorage()._subscription = newValue}
+  }
+
+  /// Its account's limits as last said (Claude's rate_limit_event, Codex's
+  /// account/rateLimits): a subscription's rolling windows, the five-hour
+  /// and the weekly first, then any balance. Empty until said.
+  public var limits: [AgentProtocol_V1_UsageLimit] {
+    get {_storage._limits}
+    set {_uniqueStorage()._limits = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Tokens and cost a conversation has spent.
+public nonisolated struct AgentProtocol_V1_Usage: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Sent to the model, those read from its cache included.
+  public var input: Int64 = 0
+
+  /// Of `input`, those read from the cache.
+  public var cached: Int64 = 0
+
+  public var output: Int64 = 0
+
+  /// Dollars, where the harness prices its turns (Claude Code: on a
+  /// subscription, what they would have cost at API prices). Unset where
+  /// it doesn't (Codex).
+  public var cost: Double {
+    get {_cost ?? 0}
+    set {_cost = newValue}
+  }
+  /// Returns true if `cost` has been explicitly set.
+  public var hasCost: Bool {self._cost != nil}
+  /// Clears the value of `cost`. Subsequent reads from it will return its default value.
+  public mutating func clearCost() {self._cost = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _cost: Double? = nil
+}
+
+/// One of an account's limits: a window's share used and when it starts
+/// over, or a balance left.
+public nonisolated struct AgentProtocol_V1_UsageLimit: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// In words: "5-hour", "Weekly", "Weekly (Opus)", "Credits".
+  public var name: String = String()
+
+  /// The share used, 0 to 1; unset for a balance with no ceiling.
+  public var used: Double {
+    get {_used ?? 0}
+    set {_used = newValue}
+  }
+  /// Returns true if `used` has been explicitly set.
+  public var hasUsed: Bool {self._used != nil}
+  /// Clears the value of `used`. Subsequent reads from it will return its default value.
+  public mutating func clearUsed() {self._used = nil}
+
+  /// When it starts over, seconds since 1970; unset when it doesn't.
+  public var resets: Double {
+    get {_resets ?? 0}
+    set {_resets = newValue}
+  }
+  /// Returns true if `resets` has been explicitly set.
+  public var hasResets: Bool {self._resets != nil}
+  /// Clears the value of `resets`. Subsequent reads from it will return its default value.
+  public mutating func clearResets() {self._resets = nil}
+
+  /// What is left, and the most there is, in `unit`; unset for a share.
+  public var left: Double {
+    get {_left ?? 0}
+    set {_left = newValue}
+  }
+  /// Returns true if `left` has been explicitly set.
+  public var hasLeft: Bool {self._left != nil}
+  /// Clears the value of `left`. Subsequent reads from it will return its default value.
+  public mutating func clearLeft() {self._left = nil}
+
+  public var total: Double {
+    get {_total ?? 0}
+    set {_total = newValue}
+  }
+  /// Returns true if `total` has been explicitly set.
+  public var hasTotal: Bool {self._total != nil}
+  /// Clears the value of `total`. Subsequent reads from it will return its default value.
+  public mutating func clearTotal() {self._total = nil}
+
+  /// "dollars" or "credits", with `left`; empty otherwise.
+  public var unit: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _used: Double? = nil
+  fileprivate var _resets: Double? = nil
+  fileprivate var _left: Double? = nil
+  fileprivate var _total: Double? = nil
 }
 
 /// A permission the agent asks for (a tool call to allow or refuse).
@@ -869,7 +1032,175 @@ nonisolated extension AgentProtocol_V1_Subagent: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EphemeralState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0\u{1}spent\0\u{1}plan\0\u{1}subscription\0\u{1}limits\0")
+
+  fileprivate class _StorageClass {
+    var _busy: Bool = false
+    var _thinking: Bool = false
+    var _activity: String = String()
+    var _tools: [AgentProtocol_V1_ToolCall] = []
+    var _subagents: [AgentProtocol_V1_Subagent] = []
+    var _queued: [String] = []
+    var _model: String = String()
+    var _contextUsed: Int64 = 0
+    var _contextLimit: Int64 = 0
+    var _responding: Bool = false
+    var _contextCompacted: Int64 = 0
+    var _spent: AgentProtocol_V1_Usage? = nil
+    var _plan: String = String()
+    var _subscription: Bool = false
+    var _limits: [AgentProtocol_V1_UsageLimit] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _busy = source._busy
+      _thinking = source._thinking
+      _activity = source._activity
+      _tools = source._tools
+      _subagents = source._subagents
+      _queued = source._queued
+      _model = source._model
+      _contextUsed = source._contextUsed
+      _contextLimit = source._contextLimit
+      _responding = source._responding
+      _contextCompacted = source._contextCompacted
+      _spent = source._spent
+      _plan = source._plan
+      _subscription = source._subscription
+      _limits = source._limits
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularBoolField(value: &_storage._busy) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._thinking) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._activity) }()
+        case 4: try { try decoder.decodeRepeatedMessageField(value: &_storage._tools) }()
+        case 5: try { try decoder.decodeRepeatedMessageField(value: &_storage._subagents) }()
+        case 6: try { try decoder.decodeRepeatedStringField(value: &_storage._queued) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._model) }()
+        case 8: try { try decoder.decodeSingularInt64Field(value: &_storage._contextUsed) }()
+        case 9: try { try decoder.decodeSingularInt64Field(value: &_storage._contextLimit) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._responding) }()
+        case 11: try { try decoder.decodeSingularInt64Field(value: &_storage._contextCompacted) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._spent) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._plan) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._subscription) }()
+        case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._limits) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._busy != false {
+        try visitor.visitSingularBoolField(value: _storage._busy, fieldNumber: 1)
+      }
+      if _storage._thinking != false {
+        try visitor.visitSingularBoolField(value: _storage._thinking, fieldNumber: 2)
+      }
+      if !_storage._activity.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._activity, fieldNumber: 3)
+      }
+      if !_storage._tools.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._tools, fieldNumber: 4)
+      }
+      if !_storage._subagents.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._subagents, fieldNumber: 5)
+      }
+      if !_storage._queued.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._queued, fieldNumber: 6)
+      }
+      if !_storage._model.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._model, fieldNumber: 7)
+      }
+      if _storage._contextUsed != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._contextUsed, fieldNumber: 8)
+      }
+      if _storage._contextLimit != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._contextLimit, fieldNumber: 9)
+      }
+      if _storage._responding != false {
+        try visitor.visitSingularBoolField(value: _storage._responding, fieldNumber: 10)
+      }
+      if _storage._contextCompacted != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._contextCompacted, fieldNumber: 11)
+      }
+      try { if let v = _storage._spent {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
+      if !_storage._plan.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._plan, fieldNumber: 13)
+      }
+      if _storage._subscription != false {
+        try visitor.visitSingularBoolField(value: _storage._subscription, fieldNumber: 14)
+      }
+      if !_storage._limits.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._limits, fieldNumber: 15)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_EphemeralState, rhs: AgentProtocol_V1_EphemeralState) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._busy != rhs_storage._busy {return false}
+        if _storage._thinking != rhs_storage._thinking {return false}
+        if _storage._activity != rhs_storage._activity {return false}
+        if _storage._tools != rhs_storage._tools {return false}
+        if _storage._subagents != rhs_storage._subagents {return false}
+        if _storage._queued != rhs_storage._queued {return false}
+        if _storage._model != rhs_storage._model {return false}
+        if _storage._contextUsed != rhs_storage._contextUsed {return false}
+        if _storage._contextLimit != rhs_storage._contextLimit {return false}
+        if _storage._responding != rhs_storage._responding {return false}
+        if _storage._contextCompacted != rhs_storage._contextCompacted {return false}
+        if _storage._spent != rhs_storage._spent {return false}
+        if _storage._plan != rhs_storage._plan {return false}
+        if _storage._subscription != rhs_storage._subscription {return false}
+        if _storage._limits != rhs_storage._limits {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_Usage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Usage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}input\0\u{1}cached\0\u{1}output\0\u{1}cost\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -877,71 +1208,99 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBoolField(value: &self.busy) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.thinking) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.activity) }()
-      case 4: try { try decoder.decodeRepeatedMessageField(value: &self.tools) }()
-      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.subagents) }()
-      case 6: try { try decoder.decodeRepeatedStringField(value: &self.queued) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.model) }()
-      case 8: try { try decoder.decodeSingularInt64Field(value: &self.contextUsed) }()
-      case 9: try { try decoder.decodeSingularInt64Field(value: &self.contextLimit) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.responding) }()
-      case 11: try { try decoder.decodeSingularInt64Field(value: &self.contextCompacted) }()
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.input) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.cached) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.output) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self._cost) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if self.busy != false {
-      try visitor.visitSingularBoolField(value: self.busy, fieldNumber: 1)
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.input != 0 {
+      try visitor.visitSingularInt64Field(value: self.input, fieldNumber: 1)
     }
-    if self.thinking != false {
-      try visitor.visitSingularBoolField(value: self.thinking, fieldNumber: 2)
+    if self.cached != 0 {
+      try visitor.visitSingularInt64Field(value: self.cached, fieldNumber: 2)
     }
-    if !self.activity.isEmpty {
-      try visitor.visitSingularStringField(value: self.activity, fieldNumber: 3)
+    if self.output != 0 {
+      try visitor.visitSingularInt64Field(value: self.output, fieldNumber: 3)
     }
-    if !self.tools.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.tools, fieldNumber: 4)
+    try { if let v = self._cost {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_Usage, rhs: AgentProtocol_V1_Usage) -> Bool {
+    if lhs.input != rhs.input {return false}
+    if lhs.cached != rhs.cached {return false}
+    if lhs.output != rhs.output {return false}
+    if lhs._cost != rhs._cost {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_UsageLimit: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UsageLimit"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}used\0\u{1}resets\0\u{1}left\0\u{1}total\0\u{1}unit\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self._used) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self._resets) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self._left) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self._total) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.unit) }()
+      default: break
+      }
     }
-    if !self.subagents.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.subagents, fieldNumber: 5)
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 1)
     }
-    if !self.queued.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.queued, fieldNumber: 6)
-    }
-    if !self.model.isEmpty {
-      try visitor.visitSingularStringField(value: self.model, fieldNumber: 7)
-    }
-    if self.contextUsed != 0 {
-      try visitor.visitSingularInt64Field(value: self.contextUsed, fieldNumber: 8)
-    }
-    if self.contextLimit != 0 {
-      try visitor.visitSingularInt64Field(value: self.contextLimit, fieldNumber: 9)
-    }
-    if self.responding != false {
-      try visitor.visitSingularBoolField(value: self.responding, fieldNumber: 10)
-    }
-    if self.contextCompacted != 0 {
-      try visitor.visitSingularInt64Field(value: self.contextCompacted, fieldNumber: 11)
+    try { if let v = self._used {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._resets {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._left {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._total {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 5)
+    } }()
+    if !self.unit.isEmpty {
+      try visitor.visitSingularStringField(value: self.unit, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: AgentProtocol_V1_EphemeralState, rhs: AgentProtocol_V1_EphemeralState) -> Bool {
-    if lhs.busy != rhs.busy {return false}
-    if lhs.thinking != rhs.thinking {return false}
-    if lhs.activity != rhs.activity {return false}
-    if lhs.tools != rhs.tools {return false}
-    if lhs.subagents != rhs.subagents {return false}
-    if lhs.queued != rhs.queued {return false}
-    if lhs.model != rhs.model {return false}
-    if lhs.contextUsed != rhs.contextUsed {return false}
-    if lhs.contextLimit != rhs.contextLimit {return false}
-    if lhs.responding != rhs.responding {return false}
-    if lhs.contextCompacted != rhs.contextCompacted {return false}
+  public static func ==(lhs: AgentProtocol_V1_UsageLimit, rhs: AgentProtocol_V1_UsageLimit) -> Bool {
+    if lhs.name != rhs.name {return false}
+    if lhs._used != rhs._used {return false}
+    if lhs._resets != rhs._resets {return false}
+    if lhs._left != rhs._left {return false}
+    if lhs._total != rhs._total {return false}
+    if lhs.unit != rhs.unit {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
