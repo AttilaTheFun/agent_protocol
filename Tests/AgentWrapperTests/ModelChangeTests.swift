@@ -105,7 +105,7 @@ final class ModelChangeTests: XCTestCase {
         // Its effort is a launch option: kept for a later launch, nothing sent.
         let before = lines.count
         await core.changeModel("", effort: "low")
-        let effort = await core.spec.effort
+        let effort = await core.effort
         XCTAssertEqual(effort, "low")
         let after = try String(contentsOf: record, encoding: .utf8).split(separator: "\n").count
         XCTAssertEqual(after, before + 2, "only the bad model's request and the third turn since: nothing for the effort")

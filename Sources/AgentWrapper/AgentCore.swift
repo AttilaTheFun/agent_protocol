@@ -6,7 +6,10 @@ import Foundation
 /// message sent while it works waits; each turn's end takes the next.
 public actor AgentCore {
     public let agent: AgentProtocol_V1_AgentID
-    public private(set) var spec: AgentProtocol_V1_AgentSpec
+    public let spec: AgentProtocol_V1_AgentSpec
+    /// The effort asked for, its spec's until a model change says another
+    /// (changeModel): Claude's takes effect at its next launch alone.
+    public private(set) var effort: String
     private let launch: HarnessLaunch
     private let log: @Sendable (String) -> Void
 
@@ -116,6 +119,7 @@ public actor AgentCore {
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.agent = agent
         self.spec = spec
+        effort = spec.effort
         self.launch = launch
         self.log = log
         now.model = spec.model
@@ -257,8 +261,8 @@ public actor AgentCore {
     public func changeModel(_ model: String, effort: String) -> Bool {
         guard endedBecause == nil else { return false }
         var changed = false
-        if !effort.isEmpty, effort != spec.effort {
-            spec.effort = effort
+        if !effort.isEmpty, effort != self.effort {
+            self.effort = effort
             changed = true
         }
         if var client = codex {
