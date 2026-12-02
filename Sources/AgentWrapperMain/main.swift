@@ -7,13 +7,19 @@
 //
 // `agent-wrapper mcp` is the agent's MCP server "visor", as Claude starts
 // it (its --mcp-config): a pipe to the wrapper that started Claude, at
-// AGENT_MCP_SOCKET (MCPStdio).
+// AGENT_MCP_SOCKET (MCPStdio). `agent-wrapper --version` (or `-V`) says its
+// version (WrapperVersion).
 
 import AgentWrapper
 import Foundation
 
 if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "mcp" {
     exit(MCPStdio.run(environment: ProcessInfo.processInfo.environment))
+}
+// Its version, and nothing else.
+if CommandLine.arguments.count == 2, ["--version", "-V"].contains(CommandLine.arguments[1]) {
+    print("agent-wrapper \(WrapperVersion.current)")
+    exit(0)
 }
 
 let log: @Sendable (String) -> Void = { FileHandle.standardError.write(Data("agent-wrapper: \($0)\n".utf8)) }

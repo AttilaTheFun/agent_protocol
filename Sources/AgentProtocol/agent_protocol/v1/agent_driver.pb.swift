@@ -182,7 +182,7 @@ public nonisolated struct AgentProtocol_V1_ReturnedConversationAck: Sendable {
 }
 
 /// The wrapper's first message on the stream, and again after a reconnect.
-public nonisolated struct AgentProtocol_V1_WrapperHello: Sendable {
+public nonisolated struct AgentProtocol_V1_WrapperHello: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -195,42 +195,60 @@ public nonisolated struct AgentProtocol_V1_WrapperHello: Sendable {
   /// restarts an older wrapper's agent for a new model instead. 4, also
   /// DriverMessage.side_question. 5, also the memory guard
   /// (AgentSpec.memory_limit, DriverMessage.memory_limit).
-  public var `protocol`: Int32 = 0
+  public var `protocol`: Int32 {
+    get {_storage._protocol}
+    set {_uniqueStorage()._protocol = newValue}
+  }
 
   public var agent: AgentProtocol_V1_AgentID {
-    get {_agent ?? AgentProtocol_V1_AgentID()}
-    set {_agent = newValue}
+    get {_storage._agent ?? AgentProtocol_V1_AgentID()}
+    set {_uniqueStorage()._agent = newValue}
   }
   /// Returns true if `agent` has been explicitly set.
-  public var hasAgent: Bool {self._agent != nil}
+  public var hasAgent: Bool {_storage._agent != nil}
   /// Clears the value of `agent`. Subsequent reads from it will return its default value.
-  public mutating func clearAgent() {self._agent = nil}
+  public mutating func clearAgent() {_uniqueStorage()._agent = nil}
 
   public var spec: AgentProtocol_V1_AgentSpec {
-    get {_spec ?? AgentProtocol_V1_AgentSpec()}
-    set {_spec = newValue}
+    get {_storage._spec ?? AgentProtocol_V1_AgentSpec()}
+    set {_uniqueStorage()._spec = newValue}
   }
   /// Returns true if `spec` has been explicitly set.
-  public var hasSpec: Bool {self._spec != nil}
+  public var hasSpec: Bool {_storage._spec != nil}
   /// Clears the value of `spec`. Subsequent reads from it will return its default value.
-  public mutating func clearSpec() {self._spec = nil}
+  public mutating func clearSpec() {_uniqueStorage()._spec = nil}
 
   /// The harness's session id, once known.
-  public var sessionID: String = String()
+  public var sessionID: String {
+    get {_storage._sessionID}
+    set {_uniqueStorage()._sessionID = newValue}
+  }
 
   /// The machine it runs on, as people see it.
-  public var hostName: String = String()
+  public var hostName: String {
+    get {_storage._hostName}
+    set {_uniqueStorage()._hostName = newValue}
+  }
 
   /// The id of the last entry the driver acknowledged before a reconnect;
   /// empty to send the conversation from its start.
-  public var resumeAfterEntry: String = String()
+  public var resumeAfterEntry: String {
+    get {_storage._resumeAfterEntry}
+    set {_uniqueStorage()._resumeAfterEntry = newValue}
+  }
+
+  /// The wrapper's own version (its release's, MAJOR.MINOR.PATCH), as
+  /// `agent-wrapper --version` says it; empty from a wrapper before 0.15.0.
+  public var version: String {
+    get {_storage._version}
+    set {_uniqueStorage()._version = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _agent: AgentProtocol_V1_AgentID? = nil
-  fileprivate var _spec: AgentProtocol_V1_AgentSpec? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
@@ -1023,58 +1041,111 @@ nonisolated extension AgentProtocol_V1_ReturnedConversationAck: SwiftProtobuf.Me
 
 nonisolated extension AgentProtocol_V1_WrapperHello: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WrapperHello"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}protocol\0\u{1}agent\0\u{1}spec\0\u{3}session_id\0\u{3}host_name\0\u{3}resume_after_entry\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}protocol\0\u{1}agent\0\u{1}spec\0\u{3}session_id\0\u{3}host_name\0\u{3}resume_after_entry\0\u{1}version\0")
+
+  fileprivate class _StorageClass {
+    var _protocol: Int32 = 0
+    var _agent: AgentProtocol_V1_AgentID? = nil
+    var _spec: AgentProtocol_V1_AgentSpec? = nil
+    var _sessionID: String = String()
+    var _hostName: String = String()
+    var _resumeAfterEntry: String = String()
+    var _version: String = String()
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _protocol = source._protocol
+      _agent = source._agent
+      _spec = source._spec
+      _sessionID = source._sessionID
+      _hostName = source._hostName
+      _resumeAfterEntry = source._resumeAfterEntry
+      _version = source._version
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularInt32Field(value: &self.`protocol`) }()
-      case 2: try { try decoder.decodeSingularMessageField(value: &self._agent) }()
-      case 3: try { try decoder.decodeSingularMessageField(value: &self._spec) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.hostName) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.resumeAfterEntry) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularInt32Field(value: &_storage._protocol) }()
+        case 2: try { try decoder.decodeSingularMessageField(value: &_storage._agent) }()
+        case 3: try { try decoder.decodeSingularMessageField(value: &_storage._spec) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._sessionID) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._hostName) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._resumeAfterEntry) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._version) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.`protocol` != 0 {
-      try visitor.visitSingularInt32Field(value: self.`protocol`, fieldNumber: 1)
-    }
-    try { if let v = self._agent {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
-    } }()
-    try { if let v = self._spec {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
-    } }()
-    if !self.sessionID.isEmpty {
-      try visitor.visitSingularStringField(value: self.sessionID, fieldNumber: 4)
-    }
-    if !self.hostName.isEmpty {
-      try visitor.visitSingularStringField(value: self.hostName, fieldNumber: 5)
-    }
-    if !self.resumeAfterEntry.isEmpty {
-      try visitor.visitSingularStringField(value: self.resumeAfterEntry, fieldNumber: 6)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._protocol != 0 {
+        try visitor.visitSingularInt32Field(value: _storage._protocol, fieldNumber: 1)
+      }
+      try { if let v = _storage._agent {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._spec {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      } }()
+      if !_storage._sessionID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._sessionID, fieldNumber: 4)
+      }
+      if !_storage._hostName.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._hostName, fieldNumber: 5)
+      }
+      if !_storage._resumeAfterEntry.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._resumeAfterEntry, fieldNumber: 6)
+      }
+      if !_storage._version.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._version, fieldNumber: 7)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: AgentProtocol_V1_WrapperHello, rhs: AgentProtocol_V1_WrapperHello) -> Bool {
-    if lhs.`protocol` != rhs.`protocol` {return false}
-    if lhs._agent != rhs._agent {return false}
-    if lhs._spec != rhs._spec {return false}
-    if lhs.sessionID != rhs.sessionID {return false}
-    if lhs.hostName != rhs.hostName {return false}
-    if lhs.resumeAfterEntry != rhs.resumeAfterEntry {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._protocol != rhs_storage._protocol {return false}
+        if _storage._agent != rhs_storage._agent {return false}
+        if _storage._spec != rhs_storage._spec {return false}
+        if _storage._sessionID != rhs_storage._sessionID {return false}
+        if _storage._hostName != rhs_storage._hostName {return false}
+        if _storage._resumeAfterEntry != rhs_storage._resumeAfterEntry {return false}
+        if _storage._version != rhs_storage._version {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

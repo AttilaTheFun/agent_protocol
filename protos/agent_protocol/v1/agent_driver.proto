@@ -106,6 +106,9 @@ message WrapperHello {
   // The id of the last entry the driver acknowledged before a reconnect;
   // empty to send the conversation from its start.
   string resume_after_entry = 6;
+  // The wrapper's own version (its release's, MAJOR.MINOR.PATCH), as
+  // `agent-wrapper --version` says it; empty from a wrapper before 0.15.0.
+  string version = 7;
 }
 
 message WrapperMessage {
