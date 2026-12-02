@@ -139,8 +139,7 @@ public enum ConversationReturn {
     public static func send(driverURL: String, agent: AgentProtocol_V1_AgentID, harness: String, workingDirectory: String,
                             sessionID: String, token: AgentToken = AgentToken(), from folder: URL,
                             deadline: Duration = Self.deadline) async throws -> AgentProtocol_V1_ReturnedConversationAck {
-        guard let components = URLComponents(string: driverURL), components.scheme == "http",
-              let host = components.host, !host.isEmpty else { throw Problem.badDriver(driverURL) }
+        guard let address = DriverAddress(driverURL) else { throw Problem.badDriver(driverURL) }
         let harness = harness.isEmpty ? "claude" : harness
         let header = AgentProtocol_V1_ReturnedConversationHeader.with {
             $0.agent = agent
@@ -149,7 +148,7 @@ public enum ConversationReturn {
             $0.sessionID = sessionID
         }
         let files = harness == "claude" ? Self.files(sessionID: sessionID, workingDirectory: workingDirectory, in: folder) : []
-        let transport = try HTTP2ClientTransport.Posix(target: .dns(host: host, port: components.port ?? 80), transportSecurity: .plaintext)
+        let transport = try HTTP2ClientTransport.Posix(target: address.target, transportSecurity: .plaintext)
         var options = CallOptions.defaults
         options.timeout = deadline
         return try await withGRPCClient(transport: transport) { client in

@@ -24,8 +24,8 @@ public struct DriverLink: Sendable {
     /// 5, the memory guard (AgentSpec.memory_limit, DriverMessage.memory_limit).
     public static let protocolVersion: Int32 = 5
 
-    public let host: String
-    public let port: Int
+    /// Where its driver is (DriverAddress): a host and port, or a socket file.
+    public let address: DriverAddress
     let url: String
     let core: AgentCore
     let hostName: String
@@ -34,13 +34,12 @@ public struct DriverLink: Sendable {
     let claudeFolder: URL
     let log: @Sendable (String) -> Void
 
-    /// Nil for an address that isn't `http://host:port`.
+    /// Nil for an address that isn't `http://host:port` or `unix:///path`
+    /// (DriverAddress).
     public init?(url: String, core: AgentCore, hostName: String, token: AgentToken = AgentToken(), relay: MCPRelay? = nil,
                  claudeFolder: URL = ResumePreparation.claudeFolder(), log: @escaping @Sendable (String) -> Void = { _ in }) {
-        guard let components = URLComponents(string: url), components.scheme == "http", let host = components.host, !host.isEmpty
-        else { return nil }
-        self.host = host
-        port = components.port ?? 80
+        guard let address = DriverAddress(url) else { return nil }
+        self.address = address
         self.url = url
         self.core = core
         self.hostName = hostName
@@ -61,7 +60,7 @@ public struct DriverLink: Sendable {
                 try await connectOnce()
                 pause = .seconds(1)
             } catch {
-                log("driver \(host):\(port): \(error)")
+                log("driver \(address): \(error)")
             }
             if await core.attach().ended != nil { return }
             try? await Task.sleep(for: pause)
@@ -70,7 +69,7 @@ public struct DriverLink: Sendable {
     }
 
     private func connectOnce() async throws {
-        let transport = try HTTP2ClientTransport.Posix(target: .dns(host: host, port: port), transportSecurity: .plaintext)
+        let transport = try HTTP2ClientTransport.Posix(target: address.target, transportSecurity: .plaintext)
         let core = self.core
         let hello = await helloMessage()
         let token = self.token
