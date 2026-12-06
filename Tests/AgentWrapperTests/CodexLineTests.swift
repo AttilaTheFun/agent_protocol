@@ -138,4 +138,21 @@ final class CodexLineTests: XCTestCase {
         let failed = client.take(#"{"id":2,"error":{"code":-1,"message":"not signed in"}}"#)
         XCTAssertEqual(failed.events, [.notice("Codex: not signed in"), .turnEnded(error: "Codex: not signed in", interrupted: false)])
     }
+
+    /// A fork: `thread/fork` of the thread (through a turn for a branch),
+    /// and the copy's id is the session's once it comes, never the thread
+    /// forked from.
+    func testAForkIsAThreadForkWhoseCopyIsTheSession() {
+        var client = CodexClient(settings: .init(folder: "/w", approvalPolicy: "never", sandbox: "workspace-write", model: "", effort: ""))
+        let opening = client.open(resume: "t0", fork: true, at: "turn-3")
+        XCTAssertEqual(opening.count, 3)
+        XCTAssertTrue(opening[2].contains(#""method":"thread/fork""#), opening[2])
+        XCTAssertTrue(opening[2].contains(#""threadId":"t0""#) && opening[2].contains(#""lastTurnId":"turn-3""#), opening[2])
+        XCTAssertEqual(client.turn("hi"), [], "no copy yet")
+        let forked = client.take(#"{"id":2,"result":{"thread":{"id":"fork-1"}}}"#)
+        XCTAssertEqual(forked.events, [.session("fork-1")])
+        XCTAssertTrue(forked.lines[0].contains(#""threadId":"fork-1""#), "the turn on the copy")
+        var whole = CodexClient(settings: .init(folder: "/w", approvalPolicy: "never", sandbox: "workspace-write", model: "", effort: ""))
+        XCTAssertFalse(whole.open(resume: "t0", fork: true)[2].contains("lastTurnId"), "a fork from its end")
+    }
 }

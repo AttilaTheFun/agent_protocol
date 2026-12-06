@@ -100,7 +100,15 @@ public struct HarnessLaunch: Sendable, Equatable {
                          "--include-partial-messages"]
         if !spec.model.isEmpty { arguments += ["--model", spec.model] }
         if claudeEfforts.contains(spec.effort) { arguments += ["--effort", spec.effort] }
-        if !spec.resumeSessionID.isEmpty { arguments += ["--resume", spec.resumeSessionID] }
+        if !spec.resumeSessionID.isEmpty {
+            arguments += ["--resume", spec.resumeSessionID]
+            // A fork: the conversation copied under an id of its own (a
+            // branch from a message of it), which Claude says as it begins.
+            if spec.forkSession {
+                if !spec.forkAt.isEmpty { arguments += ["--resume-session-at", spec.forkAt] }
+                arguments += ["--fork-session"]
+            }
+        }
         var environment: [String: String] = [:]
         if let mcp {
             arguments += ["--mcp-config", mcp.config]
