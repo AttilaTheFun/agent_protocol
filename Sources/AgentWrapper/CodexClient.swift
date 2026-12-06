@@ -132,14 +132,20 @@ struct CodexClient: Sendable {
 
     /// The first lines: `initialize` (its experimental requests asked for:
     /// the questions are among them), then the thread, resumed by `resume`
-    /// when it is one, else started.
-    mutating func open(resume: String) -> [String] {
+    /// when it is one, else started; with `fork`, a copy of `resume`
+    /// (`thread/fork`, through the turn `at` for a branch), whose id is the
+    /// session's once it comes, as a new thread's is.
+    mutating func open(resume: String, fork: Bool = false, at: String = "") -> [String] {
         var lines = [request("initialize", ["clientInfo": ["name": "agent-wrapper", "version": "1"],
                                             "capabilities": ["experimentalApi": true]], as: .initialize)]
         lines.append(Self.encode(["jsonrpc": "2.0", "method": "initialized", "params": [String: Any]()]))
         var params = threadParams()
         if resume.isEmpty {
             lines.append(request("thread/start", params, as: .thread(resuming: false)))
+        } else if fork {
+            params["threadId"] = resume
+            if !at.isEmpty { params["lastTurnId"] = at }
+            lines.append(request("thread/fork", params, as: .thread(resuming: false)))
         } else {
             // Its turns go on it from now: the server takes requests in order.
             threadID = resume

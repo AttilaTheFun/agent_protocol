@@ -83,6 +83,19 @@ public nonisolated struct AgentProtocol_V1_AgentSpec: Sendable {
   /// (WrapperMessage.notice).
   public var memoryLimit: UInt64 = 0
 
+  /// A fork of `resume_session_id` rather than the session itself: the
+  /// harness copies the conversation under a new id of its own, which the
+  /// wrapper says as the agent's session once it has it (Claude's
+  /// `--fork-session`, Codex's `thread/fork`). The session forked from is
+  /// left as it was.
+  public var forkSession: Bool = false
+
+  /// With fork_session, a branch: the copy goes on from this point of the
+  /// conversation rather than its end (Claude's message uuid for
+  /// `--resume-session-at`, Codex's turn id for `thread/fork`'s
+  /// `lastTurnId`). Empty: from its end.
+  public var forkAt: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -641,7 +654,7 @@ nonisolated extension AgentProtocol_V1_AgentID: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentSpec"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}harness\0\u{1}model\0\u{1}effort\0\u{3}working_directory\0\u{1}prompt\0\u{1}title\0\u{3}resume_session_id\0\u{3}skip_permissions\0\u{1}labels\0\u{3}memory_limit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}harness\0\u{1}model\0\u{1}effort\0\u{3}working_directory\0\u{1}prompt\0\u{1}title\0\u{3}resume_session_id\0\u{3}skip_permissions\0\u{1}labels\0\u{3}memory_limit\0\u{3}fork_session\0\u{3}fork_at\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -659,6 +672,8 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
       case 8: try { try decoder.decodeSingularBoolField(value: &self.skipPermissions) }()
       case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.labels) }()
       case 10: try { try decoder.decodeSingularUInt64Field(value: &self.memoryLimit) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.forkSession) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.forkAt) }()
       default: break
       }
     }
@@ -695,6 +710,12 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
     if self.memoryLimit != 0 {
       try visitor.visitSingularUInt64Field(value: self.memoryLimit, fieldNumber: 10)
     }
+    if self.forkSession != false {
+      try visitor.visitSingularBoolField(value: self.forkSession, fieldNumber: 11)
+    }
+    if !self.forkAt.isEmpty {
+      try visitor.visitSingularStringField(value: self.forkAt, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -709,6 +730,8 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
     if lhs.skipPermissions != rhs.skipPermissions {return false}
     if lhs.labels != rhs.labels {return false}
     if lhs.memoryLimit != rhs.memoryLimit {return false}
+    if lhs.forkSession != rhs.forkSession {return false}
+    if lhs.forkAt != rhs.forkAt {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -173,4 +173,26 @@ final class EchoAndOptionsTests: XCTestCase {
         XCTAssertEqual(yes.arguments, ["--skip-permissions"])
         XCTAssertEqual(try Self.permissionArguments(yes.options), ["--permission-mode", "bypassPermissions"])
     }
+
+    /// A fork (AgentSpec.fork_session), from a flag or a job's JSON: Claude
+    /// resumes the conversation copied (`--fork-session`), from a message of
+    /// it for a branch (`--resume-session-at`), never the conversation
+    /// itself.
+    func testAForkIsClaudesForkSession() throws {
+        let flagged = try WrapperOptions(arguments: ["--harness", "claude", "--resume", "s1", "--fork", "--fork-at", "m9"],
+                                         environment: ["AGENT_ID": "u1@http://d"])
+        XCTAssertTrue(flagged.spec.forkSession)
+        XCTAssertEqual(flagged.spec.forkAt, "m9")
+        let branch = try HarnessLaunch.claude(flagged.spec, program: "/bin/claude").arguments
+        XCTAssertEqual(Array(branch.suffix(5)), ["--resume", "s1", "--resume-session-at", "m9", "--fork-session"])
+        let job = #"{"agent":"u1","harness":"claude","resumeSessionID":"s1","forkSession":true}"#
+        let fromJob = try WrapperOptions(arguments: [], environment: ["AGENT_ID": "u1@http://d", "AGENT_JOB": job])
+        XCTAssertTrue(fromJob.spec.forkSession)
+        let fork = try HarnessLaunch.claude(fromJob.spec, program: "/bin/claude").arguments
+        XCTAssertEqual(Array(fork.suffix(3)), ["--resume", "s1", "--fork-session"], "a fork from its end")
+        XCTAssertFalse(fork.contains("--resume-session-at"))
+        var plain = fromJob.spec
+        plain.forkSession = false
+        XCTAssertFalse(try HarnessLaunch.claude(plain, program: "/bin/claude").arguments.contains("--fork-session"), "a resume alone")
+    }
 }

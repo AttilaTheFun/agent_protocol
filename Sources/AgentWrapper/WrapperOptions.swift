@@ -7,8 +7,10 @@ import Foundation
 /// - `AGENT_ID`: `<uuid>@<dispatcher URL>`;
 /// - `AGENT_JOB`: the job as JSON, `{agent, dispatcherURL, title, prompt,
 ///   sourceURL, repository, ref, harness?, model?, effort?, labels,
-///   workingDirectory?, driverURL?, resumeSessionID?, sources?,
-///   skipPermissions?, memoryLimit?}`, `memoryLimit` the memory guard's
+///   workingDirectory?, driverURL?, resumeSessionID?, forkSession?, forkAt?,
+///   sources?, skipPermissions?, memoryLimit?}`, `forkSession` (a bool) and
+///   `forkAt` a fork or branch of `resumeSessionID` (AgentSpec.fork_session,
+///   fork_at), `memoryLimit` the memory guard's
 ///   limit in bytes (AgentSpec.memory_limit; absent or 0, none), where `sources` is `[{repository, ref, name}]` and
 ///   `skipPermissions` is Job.skip_permissions, there only when the job has
 ///   it (it has presence): true, the agent acts without asking; false, it
@@ -168,6 +170,9 @@ public struct WrapperOptions: Sendable, Equatable {
         for label in object["labels"] as? [String] ?? [] { spec.labels[label] = "" }
         if !string("driverURL").isEmpty { driverURL = string("driverURL") }
         if !string("resumeSessionID").isEmpty { spec.resumeSessionID = string("resumeSessionID") }
+        // A fork of it (AgentSpec.fork_session), from a point of it for a branch.
+        if object["forkSession"] as? Bool == true { spec.forkSession = true }
+        if !string("forkAt").isEmpty { spec.forkAt = string("forkAt") }
         // The memory guard's limit, in bytes (AgentSpec.memory_limit).
         if let limit = object["memoryLimit"] as? NSNumber, limit.int64Value > 0 { spec.memoryLimit = UInt64(limit.int64Value) }
         // Job.skip_permissions: true acts, false asks; absent asks too,
@@ -199,6 +204,8 @@ public struct WrapperOptions: Sendable, Equatable {
             case "--title": spec.title = try value(flag)
             case "--prompt": spec.prompt = try value(flag)
             case "--resume": spec.resumeSessionID = try value(flag)
+            case "--fork": spec.forkSession = true
+            case "--fork-at": spec.forkAt = try value(flag)
             case "--skip-permissions": spec.skipPermissions = true
             case "--label":
                 let pair = try value(flag)

@@ -43,6 +43,17 @@ message AgentSpec {
   // process holding the most, as Visor's host path does, and says so
   // (WrapperMessage.notice).
   uint64 memory_limit = 10;
+  // A fork of `resume_session_id` rather than the session itself: the
+  // harness copies the conversation under a new id of its own, which the
+  // wrapper says as the agent's session once it has it (Claude's
+  // `--fork-session`, Codex's `thread/fork`). The session forked from is
+  // left as it was.
+  bool fork_session = 11;
+  // With fork_session, a branch: the copy goes on from this point of the
+  // conversation rather than its end (Claude's message uuid for
+  // `--resume-session-at`, Codex's turn id for `thread/fork`'s
+  // `lastTurnId`). Empty: from its end.
+  string fork_at = 12;
 }
 
 // A row of the conversation, as the harness's log has it.

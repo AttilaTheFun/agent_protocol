@@ -151,6 +151,14 @@ speaking JSON-RPC a line on stdio:
 - then runs `claude --resume`.
 Nothing already there is overwritten.
 
+**A fork or a branch** of a conversation (`AgentSpec.fork_session`, and
+`fork_at` for a branch; `--fork` and `--fork-at <id>`, or `forkSession` and
+`forkAt` in `AGENT_JOB`) resumes `resume_session_id` as a copy under a new
+id, leaving the conversation forked from as it was: Claude's `--resume <id>
+--fork-session` (with `--resume-session-at <message>` for a branch), Codex's
+`thread/fork` (with `lastTurnId`). The wrapper says the copy's id as the
+agent's session once the harness has it, never the one forked from.
+
 **A session moving back** from a runner is handed back
 (`DriverMessage.hand_back`): the wrapper ends the agent as a stop does,
 and once its harness has ended it returns the conversation, so the turns

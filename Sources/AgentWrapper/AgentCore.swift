@@ -225,9 +225,10 @@ public actor AgentCore {
             var client = CodexClient(settings: .init(folder: folder.isEmpty ? FileManager.default.currentDirectoryPath : folder,
                                                      approvalPolicy: settings.approvalPolicy, sandbox: settings.sandbox,
                                                      model: spec.model, effort: spec.effort))
-            write(client.open(resume: spec.resumeSessionID))
+            write(client.open(resume: spec.resumeSessionID, fork: spec.forkSession, at: spec.forkAt))
             codex = client
-            if !spec.resumeSessionID.isEmpty {
+            // A fork's session is the copy's, said once Codex makes it.
+            if !spec.resumeSessionID.isEmpty, !spec.forkSession {
                 session = spec.resumeSessionID
                 tell(.sessionID(session))
             }
