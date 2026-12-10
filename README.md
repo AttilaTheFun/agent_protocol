@@ -86,6 +86,43 @@ links the SDK's libc++ alone (its comments say how).
 The protos' Swift is generated and kept in `Sources/AgentProtocol`, so a
 package that depends on this one needs no protoc. CI checks it matches.
 
+### With Bazel and Xcode's Swift: build every package for macOS 15
+
+Built by Bazel through rules_swift_package_manager with Xcode 27.2's Swift
+(`swiftlang-6.4.2.1.9`) and `-c opt`, agent-wrapper can abort as it starts,
+on its first MCP request or gRPC reconnect: exit 134, `freed pointer was not
+the last allocation`.
+
+The cause is a mixed link, not this package's code:
+- rules_swift_package_manager (1.26.0) builds every package whose
+  `Package.swift` names no macOS platform for macOS 10.13, SwiftPM's
+  fallback, whatever `--macos_minimum_os` says. AgentProtocol is built for
+  macOS 15.
+- The objects then hold differently sized copies of one hidden
+  specialization (`Task.sleep(for:)` on `ContinuousClock`: an async context
+  of 0x70 bytes at 10.13, 0x80 at 15).
+- ld picks among weak copies atom by atom, by alignment, so it can take one
+  copy's code and another's async function pointer. Callers then allocate
+  too small a context, and the task allocator aborts.
+
+Until rules_swift_package_manager takes `--macos_minimum_os` as a floor,
+build every package for macOS 15. Copy
+[`docs/rules_swift_package_manager_macos_15.patch`](docs/rules_swift_package_manager_macos_15.patch)
+(one line: the macOS fallback, 10.13 to 15.0) into your repository and
+apply it in your root `MODULE.bazel`:
+
+```starlark
+single_version_override(
+    module_name = "rules_swift_package_manager",
+    version = "1.26.0",
+    patches = ["//third_party/patches:rules_swift_package_manager_macos_15.patch"],
+    patch_strip = 1,
+)
+```
+
+Keep `build --macos_minimum_os=15.0` in `.bazelrc`. Builds with swift.org's
+Swift (rules_applecross), and SwiftPM's own builds, haven't shown it.
+
 ## agent-wrapper
 
 ```sh
