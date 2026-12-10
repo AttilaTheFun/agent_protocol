@@ -105,7 +105,8 @@ The cause is a mixed link, not this package's code:
   copy's code and another's async function pointer. Callers then allocate
   too small a context, and the task allocator aborts.
 
-Until rules_swift_package_manager takes `--macos_minimum_os` as a floor
+Until rules_swift_package_manager takes `--macos_minimum_os` in place of
+SwiftPM's fallback for a package that names no macOS
 ([cgrindel/rules_swift_package_manager#2783](https://github.com/cgrindel/rules_swift_package_manager/pull/2783)),
 build every package for macOS 15. Copy
 [`docs/rules_swift_package_manager_macos_15.patch`](docs/rules_swift_package_manager_macos_15.patch)
