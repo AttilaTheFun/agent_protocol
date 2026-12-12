@@ -105,22 +105,31 @@ The cause is a mixed link, not this package's code:
   copy's code and another's async function pointer. Callers then allocate
   too small a context, and the task allocator aborts.
 
-Until rules_swift_package_manager takes `--macos_minimum_os` in place of
-SwiftPM's fallback for a package that names no macOS
-([cgrindel/rules_swift_package_manager#2783](https://github.com/cgrindel/rules_swift_package_manager/pull/2783)),
-build every package for macOS 15. Copy
-[`docs/rules_swift_package_manager_macos_15.patch`](docs/rules_swift_package_manager_macos_15.patch)
-(one line: the macOS fallback, 10.13 to 15.0) into your repository and
-apply it in your root `MODULE.bazel`:
+Until [cgrindel/rules_swift_package_manager#2783](https://github.com/cgrindel/rules_swift_package_manager/pull/2783)
+settles it, build every package for at least macOS 15. Copy
+[`docs/rules_swift_package_manager_minimum_os_floor.patch`](docs/rules_swift_package_manager_minimum_os_floor.patch)
+into your repository and apply it in your root `MODULE.bazel`. It makes
+rules_swift_package_manager's minimum-OS transition give every package
+`max(what it declares, or the 10.13 fallback, 15.0)` on macOS, whoever
+imports it:
 
 ```starlark
 single_version_override(
     module_name = "rules_swift_package_manager",
     version = "1.26.0",
-    patches = ["//third_party/patches:rules_swift_package_manager_macos_15.patch"],
+    patches = ["//third_party/patches:rules_swift_package_manager_minimum_os_floor.patch"],
     patch_strip = 1,
 )
 ```
+
+A floor is needed, not just a higher fallback:
+- Some packages declare an older macOS. Isomer, for example, declares 13
+  and imports SwiftProtobuf, which declares none. With only the fallback
+  raised to 15, rules_swift_package_manager refuses that import.
+- A floor taken from the importing target's minimum instead builds such a
+  package twice, at 13 and at 15, and links both: duplicate symbols.
+- So the floor is a fixed version in the patch: change `15.0` there if
+  your minimum differs.
 
 Keep `build --macos_minimum_os=15.0` in `.bazelrc`. Builds with swift.org's
 Swift (rules_applecross), and SwiftPM's own builds, haven't shown it.
