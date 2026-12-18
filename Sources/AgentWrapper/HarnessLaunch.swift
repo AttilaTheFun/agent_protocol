@@ -49,9 +49,19 @@ public struct HarnessLaunch: Sendable, Equatable {
 
         /// Claude's `--mcp-config`: the server and where it reaches the
         /// wrapper, nothing secret.
-        public var config: String {
-            let server: [String: Any] = ["type": "stdio", "command": command, "args": ["mcp"], "env": [mcpSocketVariable: socket]]
-            let data = (try? JSONSerialization.data(withJSONObject: ["mcpServers": ["visor": server]],
+        public var config: String { config(adding: [:]) }
+
+        /// The same, with the job's further servers (AgentSpec.mcp_servers)
+        /// beside it: each by its name, its entry the JSON object given; one
+        /// that isn't an object is left out, and "visor" stays the wrapper's.
+        public func config(adding servers: [String: String]) -> String {
+            var all: [String: Any] = [:]
+            for (name, entry) in servers where name != "visor" {
+                guard let object = try? JSONSerialization.jsonObject(with: Data(entry.utf8)) as? [String: Any] else { continue }
+                all[name] = object
+            }
+            all["visor"] = ["type": "stdio", "command": command, "args": ["mcp"], "env": [mcpSocketVariable: socket]] as [String: Any]
+            let data = (try? JSONSerialization.data(withJSONObject: ["mcpServers": all],
                                                     options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
             return String(decoding: data, as: UTF8.self)
         }
@@ -86,7 +96,8 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// kept open for each turn: `claude -p`, for any harness, is the idea.
     /// With `--include-partial-messages`, so that thinking, words and a
     /// tool's call are known as they begin (ClaudeLine.blockStarted).
-    /// With `mcp`, the MCP server "visor" (`--mcp-config`), and, when the
+    /// With `mcp`, the MCP server "visor" (`--mcp-config`), with the job's
+    /// further servers beside it (AgentSpec.mcp_servers), and, when the
     /// agent asks before acting, its `approve` as the permission prompt;
     /// when it acts, `--permission-mode bypassPermissions`. The spec's
     /// effort as `--effort`, when it is one of `claudeEfforts` (another
@@ -111,7 +122,7 @@ public struct HarnessLaunch: Sendable, Equatable {
         }
         var environment: [String: String] = [:]
         if let mcp {
-            arguments += ["--mcp-config", mcp.config]
+            arguments += ["--mcp-config", mcp.config(adding: spec.mcpServers)]
             environment[mcpSocketVariable] = mcp.socket
             if !spec.skipPermissions { arguments += ["--permission-prompt-tool", permissionPromptTool] }
         }
