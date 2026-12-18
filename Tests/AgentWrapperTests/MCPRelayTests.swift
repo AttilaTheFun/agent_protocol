@@ -235,6 +235,30 @@ final class MCPRelayTests: XCTestCase {
         XCTAssertTrue(try answered.jsonString().contains(#""updatedInputJson""#))
     }
 
+    /// A job's further MCP servers (AgentSpec.mcp_servers) go beside the
+    /// wrapper's own in Claude's --mcp-config, each as given; "visor" stays
+    /// the wrapper's, and an entry that isn't a JSON object is left out.
+    func testAJobsFurtherMCPServersAreGivenBesideTheWrappersOwn() throws {
+        var spec = AgentProtocol_V1_AgentSpec()
+        spec.harness = "claude"
+        spec.mcpServers = [
+            "nimbus": #"{"type":"http","url":"http://127.0.0.1:7481/mcp/nimbus","headersHelper":"/Applications/Visor.app/Contents/Helpers/visor-agent-host mcp-headers"}"#,
+            "visor": #"{"type":"http","url":"http://elsewhere"}"#,
+            "broken": "not json",
+        ]
+        let mcp = HarnessLaunch.MCP(command: "/opt/agent/agent-wrapper", socket: "/tmp/agent-mcp-ab12cd/mcp.sock")
+        let launch = try HarnessLaunch.for(spec, claudeProgram: "/bin/claude", mcp: mcp)
+        let given = try XCTUnwrap(launch.arguments.firstIndex(of: "--mcp-config").map { launch.arguments[$0 + 1] })
+        let servers = try XCTUnwrap(JSONLine.object(given)?["mcpServers"] as? [String: Any])
+        XCTAssertEqual(Set(servers.keys), ["visor", "nimbus"])
+        let nimbus = try XCTUnwrap(servers["nimbus"] as? [String: String])
+        XCTAssertEqual(nimbus["url"], "http://127.0.0.1:7481/mcp/nimbus")
+        XCTAssertEqual(nimbus["headersHelper"], "/Applications/Visor.app/Contents/Helpers/visor-agent-host mcp-headers")
+        let visor = try XCTUnwrap(servers["visor"] as? [String: Any])
+        XCTAssertEqual(visor["command"] as? String, "/opt/agent/agent-wrapper", "the wrapper's own, whatever the job said")
+        XCTAssertEqual(mcp.config(adding: [:]), mcp.config, "none: as before")
+    }
+
     func testClaudeIsGivenTheMCPServerAndForManualPermissionsItsApprove() throws {
         var spec = AgentProtocol_V1_AgentSpec()
         spec.harness = "claude"

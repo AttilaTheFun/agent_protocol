@@ -54,6 +54,12 @@ message AgentSpec {
   // `--resume-session-at`, Codex's turn id for `thread/fork`'s
   // `lastTurnId`). Empty: from its end.
   string fork_at = 12;
+  // Further MCP servers for the harness, by name: each its entry as
+  // Claude's `--mcp-config` takes one, as JSON (`{"type": "http", "url":
+  // …, "headersHelper": …}`), given beside the wrapper's own "visor", which
+  // keeps its name; an entry that isn't a JSON object is left out. Claude's
+  // alone for now: another harness is given none of them.
+  map<string, string> mcp_servers = 13;
 }
 
 // A row of the conversation, as the harness's log has it.
