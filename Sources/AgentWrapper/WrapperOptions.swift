@@ -8,7 +8,9 @@ import Foundation
 /// - `AGENT_JOB`: the job as JSON, `{agent, dispatcherURL, title, prompt,
 ///   sourceURL, repository, ref, harness?, model?, effort?, labels,
 ///   workingDirectory?, driverURL?, resumeSessionID?, forkSession?, forkAt?,
-///   sources?, skipPermissions?, memoryLimit?}`, `forkSession` (a bool) and
+///   sources?, skipPermissions?, memoryLimit?, mcpServers?}`, `mcpServers`
+///   the job's further MCP servers by name, each its entry as a JSON object
+///   (AgentSpec.mcp_servers; from 0.18.0), `forkSession` (a bool) and
 ///   `forkAt` a fork or branch of `resumeSessionID` (AgentSpec.fork_session,
 ///   fork_at), `memoryLimit` the memory guard's
 ///   limit in bytes (AgentSpec.memory_limit; absent or 0, none), where `sources` is `[{repository, ref, name}]` and
@@ -178,6 +180,13 @@ public struct WrapperOptions: Sendable, Equatable {
         // Job.skip_permissions: true acts, false asks; absent asks too,
         // unless `--skip-permissions` (read after, an override) says act.
         spec.skipPermissions = Self.skipsPermissions(object["skipPermissions"]) ?? false
+        // AgentSpec.mcp_servers: each entry an object, kept as its JSON.
+        for (name, entry) in object["mcpServers"] as? [String: Any] ?? [:] {
+            guard entry is [String: Any], let data = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys, .withoutEscapingSlashes]) else {
+                continue
+            }
+            spec.mcpServers[name] = String(decoding: data, as: UTF8.self)
+        }
         for source in object["sources"] as? [[String: Any]] ?? [] {
             sources.append(.with {
                 $0.repository = source["repository"] as? String ?? ""

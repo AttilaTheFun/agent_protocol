@@ -49,6 +49,10 @@ final class EchoAndOptionsTests: XCTestCase {
         XCTAssertEqual(options.runner, "mini")
         let driven = try WrapperOptions(arguments: [], environment: ["AGENT_ID": "u1@http://d", "AGENT_JOB": job, "AGENT_DRIVER_URL": "http://elsewhere:1"])
         XCTAssertEqual(driven.driverURL, "http://elsewhere:1", "the environment's driver wins")
+        // The job's further MCP servers: each object kept, as its JSON.
+        let withServers = #"{"agent":"u1","dispatcherURL":"http://d","harness":"codex","mcpServers":{"nimbus":{"url":"http://n/mcp","bearerTokenEnvVar":"T"},"odd":"no"}}"#
+        let served = try WrapperOptions(arguments: [], environment: ["AGENT_ID": "u1@http://d", "AGENT_JOB": withServers])
+        XCTAssertEqual(served.spec.mcpServers, ["nimbus": #"{"bearerTokenEnvVar":"T","url":"http://n/mcp"}"#])
         XCTAssertThrowsError(try WrapperOptions(arguments: [], environment: ["AGENT_ID": "no-at-sign"]))
         XCTAssertThrowsError(try WrapperOptions(arguments: ["--agent", "u"], environment: [:]), "no dispatcher")
     }
