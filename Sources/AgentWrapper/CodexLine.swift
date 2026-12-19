@@ -45,6 +45,10 @@ public enum CodexLine: Sendable, Equatable {
     /// A turn began: one asked for, or one Codex started itself (working
     /// toward its goal, a review).
     case turnStarted(id: String)
+    /// The thread's goal as it stands now (`thread/goal/updated`): its
+    /// objective, and active, paused, blocked, usageLimited, budgetLimited
+    /// or complete.
+    case goal(objective: String, status: String)
     /// The turn ended: with what went wrong, unless it was interrupted.
     case turnCompleted(id: String?, failure: String?, interrupted: Bool)
     /// The last request's tokens (the context), and the model's window.
@@ -252,6 +256,9 @@ public enum CodexLine: Sendable, Equatable {
         case "turn/started":
             guard let id = (params["turn"] as? [String: Any])?["id"] as? String else { return [] }
             return [.turnStarted(id: id)]
+        case "thread/goal/updated":
+            guard let goal = params["goal"] as? [String: Any], let objective = goal["objective"] as? String else { return [] }
+            return [.goal(objective: objective, status: goal["status"] as? String ?? "active")]
         case "turn/completed":
             let turn = params["turn"] as? [String: Any] ?? [:]
             let interrupted = turn["status"] as? String == "interrupted"

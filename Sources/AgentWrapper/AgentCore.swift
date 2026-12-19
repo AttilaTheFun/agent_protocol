@@ -249,7 +249,11 @@ public actor AgentCore {
             // Codex's own command: a request now, busy or not, and no turn.
             guard commandsTaken.insert(id).inserted else { return false }
             let (lines, notice) = codex!.command(command)
-            if let notice { log(notice) }
+            // Why it went nowhere (the thread not ready yet, say): the user's to see.
+            if let notice {
+                log(notice)
+                tell(.notice(notice))
+            }
             write(lines)
             return false
         }
@@ -730,6 +734,17 @@ public actor AgentCore {
                 if let id = codexAsks.removeValue(forKey: rpcID) { approvals?.yield(.withdraw(id)) }
             case .notice(let words):
                 log(words)
+            case .said(let words):
+                log(words)
+                tell(.notice(words))
+            case .goalMet(let objective):
+                // The goal's card, met, as Claude's log gives it: a row of its own.
+                var row = AgentProtocol_V1_TranscriptEntry()
+                row.id = "codex-goal-met-" + UUID().uuidString.lowercased()
+                row.role = .tool
+                row.toolName = "goal-met"
+                row.text = objective
+                put(row)
             }
         }
     }
