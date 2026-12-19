@@ -158,6 +158,35 @@ final class CodexLineTests: XCTestCase {
         XCTAssertEqual(client.take(#"{"method":"turn/started","params":{"threadId":"t","turn":{"id":"g"}}}"#).events, [.turnBegan])
     }
 
+    /// A command's refusal is said to the user (a notice); one taken, only
+    /// logged; one before the thread is ready says so. The goal met is said
+    /// once (a row's worth), whatever else Codex says of it.
+    func testCommandsAreAnsweredAndAGoalMetIsSaid() throws {
+        var client = CodexClient(settings: .init(folder: "/w", approvalPolicy: "never", sandbox: "workspace-write", model: "", effort: ""))
+        _ = client.open(resume: "")
+        XCTAssertNotNil(client.command(.setGoal("Ship M1")).notice, "no thread yet: said")
+        _ = client.take(#"{"id":2,"result":{"thread":{"id":"t"},"model":"m"}}"#)
+        func id(of line: String) throws -> Int {
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            return try XCTUnwrap(object["id"] as? Int)
+        }
+        let set = client.command(.setGoal("Ship M1"))
+        XCTAssertNil(set.notice)
+        let line = try XCTUnwrap(set.lines.first)
+        XCTAssertTrue(line.contains(#""method":"thread/goal/set""#) && line.contains(#""objective":"Ship M1""#))
+        let refused = client.take(#"{"id":\#(try id(of: line)),"error":{"code":-1,"message":"goals are off"}}"#)
+        XCTAssertEqual(refused.events, [.said("Codex didn't take /goal: goals are off")])
+        let again = try XCTUnwrap(client.command(.setGoal("Ship M1")).lines.first)
+        XCTAssertEqual(client.take(#"{"id":\#(try id(of: again)),"result":{}}"#).events, [.notice("Codex took /goal")])
+        let active = #"{"method":"thread/goal/updated","params":{"threadId":"t","goal":{"objective":"Ship M1","status":"active"}}}"#
+        XCTAssertEqual(client.take(active).events, [])
+        let met = #"{"method":"thread/goal/updated","params":{"threadId":"t","goal":{"objective":"Ship M1","status":"complete"}}}"#
+        XCTAssertEqual(client.take(met).events, [.goalMet("Ship M1")])
+        XCTAssertEqual(client.take(met).events, [], "once")
+        let other = #"{"method":"thread/goal/updated","params":{"threadId":"other","goal":{"objective":"X","status":"complete"}}}"#
+        XCTAssertEqual(client.take(other).events, [], "a subagent's thread's goal isn't the session's")
+    }
+
     /// A thread that can't be started ends the turn waiting on it.
     func testAThreadThatFailsEndsTheTurn() {
         var client = CodexClient(settings: .init(folder: "/w", approvalPolicy: "never", sandbox: "workspace-write", model: "", effort: ""))
