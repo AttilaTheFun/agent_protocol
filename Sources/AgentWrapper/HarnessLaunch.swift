@@ -151,9 +151,33 @@ public struct HarnessLaunch: Sendable, Equatable {
                           "-c", "mcp_servers.visor.env={\(mcpSocketVariable)=\(toml(mcp.socket))}"]
             environment[mcpSocketVariable] = mcp.socket
         }
+        arguments += codexServers(spec.mcpServers)
         let settings = Codex(approvalPolicy: spec.skipPermissions ? "never" : "on-request",
                              sandbox: spec.skipPermissions && contained ? "danger-full-access" : "workspace-write")
         return HarnessLaunch(executable: executable, arguments: arguments, environment: environment, codex: settings)
+    }
+
+    /// The spec's further MCP servers as Codex takes them (`-c
+    /// mcp_servers.<name>.…`), in their names' order: each an HTTP server
+    /// (its entry's `url`), with its bearer token read from the variable its
+    /// entry names (`bearerTokenEnvVar`, Codex's `bearer_token_env_var`),
+    /// so no token is on its command line. "visor" stays the wrapper's own;
+    /// a name that isn't a plain TOML key, an entry with no `url`, or a
+    /// variable that isn't a plain name is left out.
+    static func codexServers(_ servers: [String: String]) -> [String] {
+        let plain = { (word: String) in
+            !word.isEmpty && word.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+        }
+        var arguments: [String] = []
+        for name in servers.keys.sorted() where name != "visor" && plain(name) {
+            guard let object = try? JSONSerialization.jsonObject(with: Data((servers[name] ?? "").utf8)) as? [String: Any],
+                  let url = object["url"] as? String, !url.isEmpty else { continue }
+            arguments += ["-c", "mcp_servers.\(name).url=\(toml(url))"]
+            if let variable = object["bearerTokenEnvVar"] as? String, plain(variable), !variable.contains("-") {
+                arguments += ["-c", "mcp_servers.\(name).bearer_token_env_var=\(toml(variable))"]
+            }
+        }
+        return arguments
     }
 
     /// Whether the wrapper runs in a container: said by whoever started it
