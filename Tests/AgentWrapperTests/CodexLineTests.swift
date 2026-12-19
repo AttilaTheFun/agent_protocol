@@ -105,6 +105,34 @@ final class CodexLineTests: XCTestCase {
         XCTAssertFalse(HarnessLaunch.inContainer(environment: ["VISOR_IN_CONTAINER": "0"]))
     }
 
+    /// The job's further MCP servers, as Codex takes them: an HTTP server's
+    /// URL, and its bearer token's variable (never the token), after the
+    /// wrapper's own "visor"; "visor" itself, a name that isn't a plain key,
+    /// an entry with no URL or a variable that isn't a name, left out.
+    func testFurtherMCPServers() throws {
+        var spec = AgentProtocol_V1_AgentSpec()
+        spec.harness = "codex"
+        spec.mcpServers = [
+            "nimbus": #"{"type":"http","url":"http://mcp.agent.internal/mcp/nimbus","bearerTokenEnvVar":"VISOR_MCP_TOKEN"}"#,
+            "plain": #"{"type":"http","url":"https://example.invalid/mcp"}"#,
+            "visor": #"{"type":"http","url":"http://elsewhere"}"#,
+            "bad name": #"{"url":"http://x"}"#,
+            "nourl": #"{"type":"stdio","command":"x"}"#,
+            "badvar": #"{"url":"http://y","bearerTokenEnvVar":"A=B; rm"}"#,
+            "notjson": "nope",
+        ]
+        let mcp = HarnessLaunch.MCP(command: "/w", socket: "/s")
+        let launch = try HarnessLaunch.codex(spec, program: "/bin/codex", mcp: mcp, contained: true)
+        XCTAssertEqual(Array(launch.arguments.suffix(8)), [
+            "-c", #"mcp_servers.badvar.url="http://y""#,
+            "-c", #"mcp_servers.nimbus.url="http://mcp.agent.internal/mcp/nimbus""#,
+            "-c", #"mcp_servers.nimbus.bearer_token_env_var="VISOR_MCP_TOKEN""#,
+            "-c", #"mcp_servers.plain.url="https://example.invalid/mcp""#,
+        ])
+        XCTAssertFalse(launch.arguments.contains { $0.contains("elsewhere") || $0.contains("bad name") || $0.contains("nourl") })
+        XCTAssertEqual(launch.arguments.filter { $0.hasPrefix("mcp_servers.visor.") }.count, 3, "the wrapper's own visor alone")
+    }
+
     /// The client: a turn asked before the thread has its id waits for it;
     /// an interrupt before the turn has its id waits for that.
     func testTheClientWaitsForTheThreadAndTheTurn() {

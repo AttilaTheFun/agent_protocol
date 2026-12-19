@@ -99,8 +99,9 @@ public nonisolated struct AgentProtocol_V1_AgentSpec: Sendable {
   /// Further MCP servers for the harness, by name: each its entry as
   /// Claude's `--mcp-config` takes one, as JSON (`{"type": "http", "url":
   /// …, "headersHelper": …}`), given beside the wrapper's own "visor", which
-  /// keeps its name; an entry that isn't a JSON object is left out. Claude's
-  /// alone for now: another harness is given none of them.
+  /// keeps its name; an entry that isn't a JSON object is left out. Codex
+  /// (from 0.18.0) takes an HTTP entry's `url`, and its bearer token from the
+  /// variable `bearerTokenEnvVar` names (Codex's `bearer_token_env_var`).
   public var mcpServers: Dictionary<String,String> = [:]
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
