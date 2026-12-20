@@ -20,6 +20,9 @@ public actor AgentCore {
     private var now = AgentProtocol_V1_EphemeralState()
     private var waiting: [(id: String, text: String)] = []
     private var session = ""
+    /// Claude's goals met, read from its log at each turn's end (its stream
+    /// says nothing of them).
+    private var claudeGoals = ClaudeGoals(folder: ResumePreparation.claudeFolder())
     private var endedBecause: String?
     private var watchers: [UUID: AsyncStream<WrapperOutput>.Continuation] = [:]
     private var endWaiters: [CheckedContinuation<String, Never>] = []
@@ -598,6 +601,8 @@ public actor AgentCore {
             case .toolResult(let output):
                 result(output)
             case .turnEnded(let error):
+                // A goal met in the turn: its card, from the log, before the end.
+                for row in claudeGoals.met(sessionID: session, workingDirectory: spec.workingDirectory) { put(row) }
                 endTurn(error: error)
             case .account(let plan, let subscription):
                 account(plan: plan, subscription: subscription)
