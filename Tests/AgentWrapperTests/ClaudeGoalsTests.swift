@@ -21,14 +21,21 @@ final class ClaudeGoalsTests: XCTestCase {
         func line(_ object: [String: Any]) throws -> String {
             String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self) + "\n"
         }
-        func goal(_ uuid: String, met: Bool, reason: String? = nil) throws -> String {
+        // The wrapper began at `start`: a record is written before it or after.
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let stamp = ISO8601DateFormatter()
+        stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func goal(_ uuid: String, met: Bool, reason: String? = nil, at seconds: Double = 5) throws -> String {
             var attachment: [String: Any] = ["type": "goal_status", "condition": "All tests pass", "met": met]
             if let reason { attachment["reason"] = reason }
-            return try line(["type": "attachment", "uuid": uuid, "attachment": attachment])
+            return try line(["type": "attachment", "uuid": uuid, "attachment": attachment,
+                             "timestamp": stamp.string(from: start.addingTimeInterval(seconds))])
         }
-        var goals = ClaudeGoals(folder: folder)
+        var goals = ClaudeGoals(folder: folder, since: start)
         XCTAssertEqual(goals.met(sessionID: "s1", workingDirectory: work.path), [], "no log yet")
-        try (try goal("g1", met: false) + (try line(["type": "user", "uuid": "u1", "message": ["role": "user", "content": "hi"]]))
+        // A goal met before it began (a resumed session's, a fork's copy) is passed over.
+        try (try goal("g0", met: true, reason: "Before", at: -60) + (try goal("g1", met: false))
+             + (try line(["type": "user", "uuid": "u1", "message": ["role": "user", "content": "hi"]]))
              + (try goal("g2", met: true, reason: "The suite passes"))).write(to: log, atomically: true, encoding: .utf8)
         let first = goals.met(sessionID: "s1", workingDirectory: work.path)
         XCTAssertEqual(first.count, 1)
