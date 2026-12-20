@@ -3,21 +3,19 @@ name: CI
 # has it (AttilaTheFun/reviews, docs/CI_POLICY.md): automated CI only builds,
 # and the tests run by hand. As MultiPass's (AttilaTheFun/multipass).
 #
-# Swift's jobs run on Nimbus' runners (Logan, 12 Dec 2026: every CI job,
-# public repositories' too), `[self-hosted, agent_protocol-ci]`: single-use
-# containers of Swift's own image (6.4.0, by digest, as Visor's), given what
-# the image lacks by tools/ci/job_tools.sh (curl, Python). A fork's pull
-# request builds on GitHub's `ubuntu-24.04-arm` in the same image, with no
-# secret; the jobs that call gh (propose, release) stay on GitHub's. Nothing
+# Every job runs on Nimbus' runners, none on GitHub's (Logan, 20 Dec 2026),
+# `[self-hosted, agent_protocol-ci]`: single-use containers of Swift's own
+# image (6.4.0, by digest, as Visor's), given what the image lacks by
+# tools/ci/job_tools.sh (curl, Python; the draft and the release check call
+# GitHub with curl alone). A fork's pull request reaches no Nimbus runner,
+# so it has no build until a branch of this repository carries it. Nothing
 # here is signed and no secret is used: the job's own token makes the draft.
 #
-# - A pull request builds once, on Nimbus (`container-nimbus`) or, a
-#   fork's, on GitHub (`container-github`): it checks the protos' Swift
-#   matches the protos and builds the package and its tests. `container`,
-#   the required check, passes when that build did. A newer push cancels
+# - A pull request from a branch of this repository builds once
+#   (`container`, the required check): it checks the protos' Swift matches
+#   the protos and builds the package and its tests. A newer push cancels
 #   its run.
-# - Each commit on main runs `container-nimbus` too, and `container`, so
-#   main's head has its check.
+# - Each commit on main runs `container` too, so main's head has its check.
 # - By hand (workflow_dispatch, `run`):
 #   - `verify` (main or a branch): the tests and the proof of them
 #     (AttilaTheFun/reviews' proof format 2: a tests item, with its log),
@@ -62,42 +60,10 @@ defaults:
   run:
     shell: bash
 jobs:
-  # A fork's pull request (GitHub gives it no secrets): on GitHub's runner.
-  container-github:
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04-arm
-    container:
-      image: swift:6.4.0-noble@sha256:31d14d727f4451f25e29bac9c42563a098c39ac66415e8bad970f48038e38aca
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - name: protoc
-        run: |
-          # protoc 36.2's zips, pinned by SHA-256 (protobuf publishes no
-          # checksums: these are the zips as downloaded on 12 Nov 2026).
-          version=36.2
-          case "$(uname -m)" in
-              aarch64|arm64) arch=aarch_64 sha256=8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a ;;
-              *) arch=x86_64 sha256=121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278 ;;
-          esac
-          curl -fsSL -o "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-linux-$arch.zip"
-          echo "$sha256  $RUNNER_TEMP/protoc.zip" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/protoc" && python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$RUNNER_TEMP/protoc.zip" "$RUNNER_TEMP/protoc"
-          chmod +x "$RUNNER_TEMP/protoc/bin/protoc"
-      - name: The protos' Swift matches the protos
-        run: PROTOC="$RUNNER_TEMP/protoc/bin/protoc" tools/generate.sh --check
-      - name: The package and its tests
-        run: |
-          swift --version
-          swift build --build-tests
-
   # A push to main, or a pull request from a branch of this repository: the
-  # same build on Nimbus' runners (a single-use container of Swift's image).
-  container-nimbus:
+  # build, on Nimbus' runners (a single-use container of Swift's image). The
+  # required check, and main's head's.
+  container:
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
@@ -127,26 +93,6 @@ jobs:
         run: |
           swift --version
           swift build --build-tests
-
-  # The required check, and main's head's: one check named container
-  # whichever runner built it, passing when exactly one of the two ran and
-  # passed.
-  container:
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
-    needs: [container-github, container-nimbus]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: The pull request's build passed
-        env:
-          ON_GITHUB: ${{ needs.container-github.result }}
-          ON_NIMBUS: ${{ needs.container-nimbus.result }}
-        run: |
-          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
-          case "$ON_GITHUB/$ON_NIMBUS" in
-            success/skipped | skipped/success) exit 0 ;;
-            *) exit 1 ;;
-          esac
 
   verify:
     if: github.event_name == 'workflow_dispatch'
@@ -212,7 +158,7 @@ jobs:
     if: >-
       always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       inputs.run == 'release' && needs.verify.result == 'success' && needs.static.result == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, agent_protocol-ci]
     timeout-minutes: 10
     permissions:
       # The draft release.
@@ -222,6 +168,8 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
       - uses: actions/download-artifact@v4
         with:
           name: proof
@@ -240,12 +188,14 @@ jobs:
   # and kept its proof). Nothing is built or published.
   release:
     if: github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, agent_protocol-ci]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
       - name: The release is a main commit
         run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME's commit is not on main"; exit 1; }
       - name: The release was verified
