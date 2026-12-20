@@ -66,9 +66,10 @@ tools/generate.sh              # the protos' Swift, after changing a proto (need
 tools/build_static.sh out      # agent-wrapper as one static file per Linux architecture (Swift 6.4.0)
 ```
 
-CI runs on GitHub's own runners alone (the repository is public): Swift's
-jobs in Swift's 6.4.0 image, by digest, on `ubuntu-24.04-arm`, given curl
-and Python by `tools/ci/job_tools.sh`.
+CI runs on Nimbus' self-hosted runners alone (`agent_protocol-ci`):
+single-use containers of Swift's 6.4.0 image, by digest, given curl and
+Python by `tools/ci/job_tools.sh`. A fork's pull request reaches no runner,
+so it is built once a branch of this repository carries it.
 
 Releases go through Reviews, as Logan's other repositories' do. CI's `run:
 release` (by hand, on main, with `version`) runs verify, the tests and their
