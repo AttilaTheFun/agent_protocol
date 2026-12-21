@@ -106,8 +106,11 @@ The cause is a mixed link, not this package's code:
   copy's code and another's async function pointer. Callers then allocate
   too small a context, and the task allocator aborts.
 
-Until [cgrindel/rules_swift_package_manager#2783](https://github.com/cgrindel/rules_swift_package_manager/pull/2783)
-settles it, build every package for at least macOS 15. Copy
+Until a rules_swift_package_manager release carries
+[cgrindel/rules_swift_package_manager#2808](https://github.com/cgrindel/rules_swift_package_manager/pull/2808)
+(merged on 14 Dec 2026, after 1.26.0: a package that declares no platform
+gets the SDK's minimum, and the root module can override it), build every
+package for at least macOS 15. Copy
 [`docs/rules_swift_package_manager_minimum_os_floor.patch`](docs/rules_swift_package_manager_minimum_os_floor.patch)
 into your repository and apply it in your root `MODULE.bazel`. It makes
 rules_swift_package_manager's minimum-OS transition give every package
