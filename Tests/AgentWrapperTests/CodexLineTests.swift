@@ -105,6 +105,34 @@ final class CodexLineTests: XCTestCase {
         XCTAssertFalse(HarnessLaunch.inContainer(environment: ["VISOR_IN_CONTAINER": "0"]))
     }
 
+    /// The job's further MCP servers, as Codex takes them: an HTTP server's
+    /// URL, and its bearer token's variable (never the token), after the
+    /// wrapper's own "visor"; "visor" itself, a name that isn't a plain key,
+    /// an entry with no URL or a variable that isn't a name, left out.
+    func testFurtherMCPServers() throws {
+        var spec = AgentProtocol_V1_AgentSpec()
+        spec.harness = "codex"
+        spec.mcpServers = [
+            "nimbus": #"{"type":"http","url":"http://mcp.agent.internal/mcp/nimbus","bearerTokenEnvVar":"VISOR_MCP_TOKEN"}"#,
+            "plain": #"{"type":"http","url":"https://example.invalid/mcp"}"#,
+            "visor": #"{"type":"http","url":"http://elsewhere"}"#,
+            "bad name": #"{"url":"http://x"}"#,
+            "nourl": #"{"type":"stdio","command":"x"}"#,
+            "badvar": #"{"url":"http://y","bearerTokenEnvVar":"A=B; rm"}"#,
+            "notjson": "nope",
+        ]
+        let mcp = HarnessLaunch.MCP(command: "/w", socket: "/s")
+        let launch = try HarnessLaunch.codex(spec, program: "/bin/codex", mcp: mcp, contained: true)
+        XCTAssertEqual(Array(launch.arguments.suffix(8)), [
+            "-c", #"mcp_servers.badvar.url="http://y""#,
+            "-c", #"mcp_servers.nimbus.url="http://mcp.agent.internal/mcp/nimbus""#,
+            "-c", #"mcp_servers.nimbus.bearer_token_env_var="VISOR_MCP_TOKEN""#,
+            "-c", #"mcp_servers.plain.url="https://example.invalid/mcp""#,
+        ])
+        XCTAssertFalse(launch.arguments.contains { $0.contains("elsewhere") || $0.contains("bad name") || $0.contains("nourl") })
+        XCTAssertEqual(launch.arguments.filter { $0.hasPrefix("mcp_servers.visor.") }.count, 3, "the wrapper's own visor alone")
+    }
+
     /// The client: a turn asked before the thread has its id waits for it;
     /// an interrupt before the turn has its id waits for that.
     func testTheClientWaitsForTheThreadAndTheTurn() {
@@ -128,6 +156,35 @@ final class CodexLineTests: XCTestCase {
         // Codex's own turn (its goal's) is one it began itself.
         _ = client.take(#"{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"u","status":"interrupted"}}}"#)
         XCTAssertEqual(client.take(#"{"method":"turn/started","params":{"threadId":"t","turn":{"id":"g"}}}"#).events, [.turnBegan])
+    }
+
+    /// A command's refusal is said to the user (a notice); one taken, only
+    /// logged; one before the thread is ready says so. The goal met is said
+    /// once (a row's worth), whatever else Codex says of it.
+    func testCommandsAreAnsweredAndAGoalMetIsSaid() throws {
+        var client = CodexClient(settings: .init(folder: "/w", approvalPolicy: "never", sandbox: "workspace-write", model: "", effort: ""))
+        _ = client.open(resume: "")
+        XCTAssertNotNil(client.command(.setGoal("Ship M1")).notice, "no thread yet: said")
+        _ = client.take(#"{"id":2,"result":{"thread":{"id":"t"},"model":"m"}}"#)
+        func id(of line: String) throws -> Int {
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            return try XCTUnwrap(object["id"] as? Int)
+        }
+        let set = client.command(.setGoal("Ship M1"))
+        XCTAssertNil(set.notice)
+        let line = try XCTUnwrap(set.lines.first)
+        XCTAssertTrue(line.contains(#""method":"thread/goal/set""#) && line.contains(#""objective":"Ship M1""#))
+        let refused = client.take(#"{"id":\#(try id(of: line)),"error":{"code":-1,"message":"goals are off"}}"#)
+        XCTAssertEqual(refused.events, [.said("Codex didn't take /goal: goals are off")])
+        let again = try XCTUnwrap(client.command(.setGoal("Ship M1")).lines.first)
+        XCTAssertEqual(client.take(#"{"id":\#(try id(of: again)),"result":{}}"#).events, [.notice("Codex took /goal")])
+        let active = #"{"method":"thread/goal/updated","params":{"threadId":"t","goal":{"objective":"Ship M1","status":"active"}}}"#
+        XCTAssertEqual(client.take(active).events, [])
+        let met = #"{"method":"thread/goal/updated","params":{"threadId":"t","goal":{"objective":"Ship M1","status":"complete"}}}"#
+        XCTAssertEqual(client.take(met).events, [.goalMet("Ship M1")])
+        XCTAssertEqual(client.take(met).events, [], "once")
+        let other = #"{"method":"thread/goal/updated","params":{"threadId":"other","goal":{"objective":"X","status":"complete"}}}"#
+        XCTAssertEqual(client.take(other).events, [], "a subagent's thread's goal isn't the session's")
     }
 
     /// A thread that can't be started ends the turn waiting on it.

@@ -1,9 +1,10 @@
 #!/bin/bash
 # What a CI job's Linux container needs beyond its image, installed when
 # missing (as Visor's tools/ci/job_tools.sh): Swift's own image (by digest,
-# on GitHub's ubuntu-24.04-arm) has Swift, clang, lld, git and readelf, but
-# not curl (protoc's download) or Python (tools/ci/tests_proof.py,
-# proof_diff.py, and protoc's unzip). As root, or by sudo.
+# Nimbus' agent_protocol-ci runners) has Swift, clang, lld, git and
+# readelf, but not curl (protoc's download, the draft and the release
+# check) or Python (tools/ci/tests_proof.py, proof_diff.py, the release
+# scripts, and protoc's unzip). As root, or by sudo.
 #
 #   tools/ci/job_tools.sh
 set -euo pipefail

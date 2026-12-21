@@ -20,6 +20,9 @@ public actor AgentCore {
     private var now = AgentProtocol_V1_EphemeralState()
     private var waiting: [(id: String, text: String)] = []
     private var session = ""
+    /// Claude's goals met, read from its log at each turn's end (its stream
+    /// says nothing of them).
+    private var claudeGoals = ClaudeGoals(folder: ResumePreparation.claudeFolder())
     private var endedBecause: String?
     private var watchers: [UUID: AsyncStream<WrapperOutput>.Continuation] = [:]
     private var endWaiters: [CheckedContinuation<String, Never>] = []
@@ -249,7 +252,11 @@ public actor AgentCore {
             // Codex's own command: a request now, busy or not, and no turn.
             guard commandsTaken.insert(id).inserted else { return false }
             let (lines, notice) = codex!.command(command)
-            if let notice { log(notice) }
+            // Why it went nowhere (the thread not ready yet, say): the user's to see.
+            if let notice {
+                log(notice)
+                tell(.notice(notice))
+            }
             write(lines)
             return false
         }
@@ -594,6 +601,8 @@ public actor AgentCore {
             case .toolResult(let output):
                 result(output)
             case .turnEnded(let error):
+                // A goal met in the turn: its card, from the log, before the end.
+                for row in claudeGoals.met(sessionID: session, workingDirectory: spec.workingDirectory) { put(row) }
                 endTurn(error: error)
             case .account(let plan, let subscription):
                 account(plan: plan, subscription: subscription)
@@ -730,6 +739,17 @@ public actor AgentCore {
                 if let id = codexAsks.removeValue(forKey: rpcID) { approvals?.yield(.withdraw(id)) }
             case .notice(let words):
                 log(words)
+            case .said(let words):
+                log(words)
+                tell(.notice(words))
+            case .goalMet(let objective):
+                // The goal's card, met, as Claude's log gives it: a row of its own.
+                var row = AgentProtocol_V1_TranscriptEntry()
+                row.id = "codex-goal-met-" + UUID().uuidString.lowercased()
+                row.role = .tool
+                row.toolName = "goal-met"
+                row.text = objective
+                put(row)
             }
         }
     }

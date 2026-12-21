@@ -63,6 +63,11 @@ struct CodexClient: Sendable {
         case withdrawn(id: String)
         /// Something to say in the wrapper's log (there's nowhere else yet).
         case notice(String)
+        /// Something for the session's user (WrapperMessage.notice): a command
+        /// of Codex's that it refused.
+        case said(String)
+        /// The thread's goal, met: its objective.
+        case goalMet(String)
     }
 
     /// What a request of ours was, for its answer.
@@ -93,6 +98,8 @@ struct CodexClient: Sendable {
 
     var settings: Settings
     private(set) var threadID: String?
+    /// The goal last said met (its objective): said once.
+    var metGoal: String?
     /// The turn under way, once the server has said its id.
     private(set) var turnID: String?
     /// A turn asked for whose id hasn't come: an interrupt now is sent once
@@ -331,6 +338,11 @@ struct CodexClient: Sendable {
                 events.append(.thinking(true))
             case .itemCompleted(let id, let reasoning):
                 events.append(reasoning ? .thinking(false) : .toolFinished(id: id))
+            case .goal(let objective, let status):
+                // Met: said once for each objective, however often it's told.
+                guard ours, status == "complete", metGoal != objective else { continue }
+                metGoal = objective
+                events.append(.goalMet(objective))
             case .turnStarted(let id):
                 // One Codex started itself is followed as one asked for.
                 guard turnID != id else { continue }
@@ -470,7 +482,8 @@ struct CodexClient: Sendable {
             guard let error, let thread = sides.first(where: { $0.value.id == id })?.key else { return }
             finishSide(thread, failure: error, events: &events, lines: &lines)
         case .command(let name):
-            events.append(.notice(error.map { "Codex: \(name): \($0)" } ?? "Codex took \(name)"))
+            // A refusal is the user's to see; a command taken, the log's.
+            if let error { events.append(.said("Codex didn't take \(name): \(error)")) } else { events.append(.notice("Codex took \(name)")) }
         }
     }
 

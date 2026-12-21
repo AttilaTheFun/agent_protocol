@@ -96,6 +96,14 @@ public nonisolated struct AgentProtocol_V1_AgentSpec: Sendable {
   /// `lastTurnId`). Empty: from its end.
   public var forkAt: String = String()
 
+  /// Further MCP servers for the harness, by name: each its entry as
+  /// Claude's `--mcp-config` takes one, as JSON (`{"type": "http", "url":
+  /// …, "headersHelper": …}`), given beside the wrapper's own "visor", which
+  /// keeps its name; an entry that isn't a JSON object is left out. Codex
+  /// (from 0.18.0) takes an HTTP entry's `url`, and its bearer token from the
+  /// variable `bearerTokenEnvVar` names (Codex's `bearer_token_env_var`).
+  public var mcpServers: Dictionary<String,String> = [:]
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -654,7 +662,7 @@ nonisolated extension AgentProtocol_V1_AgentID: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentSpec"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}harness\0\u{1}model\0\u{1}effort\0\u{3}working_directory\0\u{1}prompt\0\u{1}title\0\u{3}resume_session_id\0\u{3}skip_permissions\0\u{1}labels\0\u{3}memory_limit\0\u{3}fork_session\0\u{3}fork_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}harness\0\u{1}model\0\u{1}effort\0\u{3}working_directory\0\u{1}prompt\0\u{1}title\0\u{3}resume_session_id\0\u{3}skip_permissions\0\u{1}labels\0\u{3}memory_limit\0\u{3}fork_session\0\u{3}fork_at\0\u{3}mcp_servers\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -674,6 +682,7 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
       case 10: try { try decoder.decodeSingularUInt64Field(value: &self.memoryLimit) }()
       case 11: try { try decoder.decodeSingularBoolField(value: &self.forkSession) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.forkAt) }()
+      case 13: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.mcpServers) }()
       default: break
       }
     }
@@ -716,6 +725,9 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
     if !self.forkAt.isEmpty {
       try visitor.visitSingularStringField(value: self.forkAt, fieldNumber: 12)
     }
+    if !self.mcpServers.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.mcpServers, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -732,6 +744,7 @@ nonisolated extension AgentProtocol_V1_AgentSpec: SwiftProtobuf.Message, SwiftPr
     if lhs.memoryLimit != rhs.memoryLimit {return false}
     if lhs.forkSession != rhs.forkSession {return false}
     if lhs.forkAt != rhs.forkAt {return false}
+    if lhs.mcpServers != rhs.mcpServers {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
