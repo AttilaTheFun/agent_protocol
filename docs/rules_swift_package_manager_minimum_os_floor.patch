@@ -4,10 +4,10 @@
  # _MINIMUM_OS_OPTIONS explicitly if/when visionOS gets a dedicated flag.
  _MINIMUM_OS_OPTIONS = minimum_os_platforms.options()
  
-+# A temporary patch, until cgrindel/rules_swift_package_manager#2783
-+# settles this: no package below the build's minimum OS (set the floor
-+# to yours), whatever its Package.swift declares and whoever imports it,
-+# so each package is one build in one configuration.
++# A temporary patch, until a release carries cgrindel/rules_swift_
++# package_manager#2808: no package below the build's minimum OS (set the
++# floor to yours), whatever its Package.swift declares and whoever imports
++# it, so each package is one build in one configuration.
 +_FLOOR_BY_PLATFORM_TYPE = {"macos": "15.0"}
 +
  def _transition_outputs(settings, attr):
