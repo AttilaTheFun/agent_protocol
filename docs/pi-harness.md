@@ -1,39 +1,15 @@
 # pi as a harness
 
-`agent-wrapper` runs Claude Code, Codex and the built-in echo today. This is
-the design of the third one, `pi` (`@earendil-works/pi-coding-agent`, 1.4.0),
-as it is added: what each place that says "codex" does, and what pi does
-there instead.
+`agent-wrapper` runs Claude Code, Codex, pi
+(`@earendil-works/pi-coding-agent`, 1.4.0) and the built-in echo. This
+describes what pi does where Codex's launch, client and `AgentCore` branches
+do something else. Claims name their file and function rather than a line
+number; pi's docs are cited by page and section (`pi --help` is authoritative
+for the flags).
 
-Written from the code and pi's own docs at the time of the change; every
-claim names its file and the function, guard or property it is about, so it
-doesn't rot with the file's line numbers. pi's docs are cited by page and
-section, since they move with the installed version (`pi --help` is
-authoritative for the flags).
-
-Read as a companion to the change, not as a substitute for it.
-
-## 0. What lands here
-
-This change is the launch, the line protocol, the client, and the branches in
-`AgentCore` that drive them: a `--harness pi` job runs a turn under
-`agent-wrapper`, as a Claude or Codex one does.
-
-| Piece | Where | Here? |
-|---|---|---|
-| The launch: `pi --mode rpc …`, `-e` the generated extension | `HarnessLaunch.pi` | yes |
-| pi's settings: the program (`AGENT_WRAPPER_PI`) | `WrapperOptions.piProgram` | yes |
-| The line protocol: responses, events, dialogs | `PiLine` | yes |
-| The wrapper's side of it: the commands and what their answers mean | `PiClient` | yes |
-| The MCP socket, offered to pi as a stdio server | `main.swift`, `HarnessLaunch.piExtension` | yes |
-| The approval gate: every tool that isn't read-only asks the driver | `HarnessLaunch.piExtension`, `PiClient`, `AgentCore` | yes |
-| The per-harness branches in `AgentCore` (seven dispatch points and an intake) | `AgentCore.swift` | yes |
-| Its rows, its spend and its resets | `AgentCore.takePi`, `AccountUsage.piSpent` | yes |
-
-`AgentCore` is a file, not a directory, and has no harness seam
-(`AgentCore.codex`, a `CodexClient?` property). So pi gets **a third
-branch beside each of Codex's**, and no seam extraction: a seam would edit
-Codex's own paths and turn an additive change into a refactor.
+`AgentCore` has no harness seam (`AgentCore.codex` is a `CodexClient?`), so pi
+is a third branch beside each of Codex's. A seam would edit Codex's own paths
+and turn an additive change into a refactor.
 
 ## 1. How a session starts
 
@@ -117,8 +93,7 @@ messages.
 `abort` waits for the session to become idle before answering
 (`rpc-commands.md` §abort) — which is the ordering problem: an
 `extension_ui_request` dialog that nobody answers holds it off for as long as
-it is open (one `confirm` dialog, measured once by the author: about 80 s
-unanswered and about 20 ms once cancelled).
+it is open (one `confirm` dialog: about 80 s unanswered and about 20 ms once cancelled).
 So an abort is:
 
 1. answer every open dialog with `{"type":"extension_ui_response","id":…,"cancelled":true}`,
@@ -159,9 +134,8 @@ is none.
 Both live is the answer to the wrapper's question: Visor
 sends a model or effort change down live only where the wrapper takes it, and
 restarts the agent otherwise. pi takes both over rpc without a restart, so the
-wrapper never needs one for a change; a driver may still choose to (Visor's
-first pi support restarts on an effort change, its own decision, not pi's
-limit). What pi then thinks at is not what was asked for, it is what the model
+wrapper never needs one for a change; a driver may still choose to (Visor
+may restart on an effort change as its own choice). What pi then thinks at is not what was asked for, it is what the model
 takes: the reported level is `thinking_level_changed`'s, not the request's.
 
 ## 4. MCP
@@ -354,23 +328,19 @@ change writes none of it, so the answer says so in words rather than changing
 what the user's session is: the asker's question reads back with the reason, not
 with a red mark.
 
-## 9. What this change does not do
+## 9. Not driven
 
 - **A fork from a point** (§1): the rpc `fork` is not written at all:
   `HarnessLaunch.pi` refuses a job that asks for one, because a fork pi
   declines would leave the agent in the session it was meant to copy.
 - **A side question** (§8): `clone` and `switch_session` are named there and
-  not written: one asked of a pi session is answered with why.
+  not used: one asked of a pi session is answered with why.
 - **A moved conversation** (`main.swift`'s `ResumePreparation.fetchConversation`,
   `ResumePreparation.claudeFolder()`, `ConversationReturn.send`): pi resumes
   from its own folder, and these are Claude's alone today, as they are for
   Codex.
-- **pi's program from Visor**: `AGENT_WRAPPER_PI` is read here; Visor names it
-  in its own change, after this one is released.
-- **A real pi run**: the stand-in (`Tests/FakePi`) plays rpc exchanges written
-  from pi's docs, not recorded from a run, so a misreading shared by the parser
-  and the scripts would pass both. `Tests/AgentWrapperTests/RealPiTests.swift`
-  starts the installed `pi` for real, and gates itself on `REAL_PI=1` (it
-  spends a model turn and needs a logged-in pi), so CI runs the stand-in only;
-  the real one is also run by hand, in a container and against a real Visor,
-  before the change is proposed.
+- **A real pi run in CI**: the stand-in (`Tests/FakePi`) plays rpc exchanges
+  written from pi's docs, not recorded from a run, so a misreading shared by the
+  parser and the scripts would pass both. `RealPiTests` starts the installed
+  `pi` and runs only with `REAL_PI=1` (it spends a model turn and needs a
+  logged-in pi).

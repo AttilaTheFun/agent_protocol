@@ -113,12 +113,10 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// (PiClient.approval), so the two halves of the gate agree.
     public static let piApprovalTitle = "Visor: allow "
 
-    /// The pi this is driven against: 1.4.0, the version whose rpc
-    /// documentation this is written from. Nothing older is driven: the parts
-    /// it needs arrived spread out (`agent_settled` 0.80.4, `aborted` on it
-    /// 1.1.0, `registerMcpServer()` and the `prompt` reply's per-input
-    /// disposition 0.99.0 — pi's CHANGELOG), and a floor that refuses an older
-    /// pi is cheaper than a turn that never ends.
+    /// The oldest pi driven. What the wrapper needs arrived spread out
+    /// (`agent_settled` 0.80.4, `aborted` on it 1.1.0, `registerMcpServer()`
+    /// and the `prompt` reply's disposition 0.99.0, per pi's CHANGELOG), and
+    /// refusing an older pi is cheaper than a turn that never ends.
     public static let piSettlesTurn = "1.4.0"
 
     /// `piSettlesTurn`, as numbers to compare.
@@ -233,6 +231,7 @@ public struct HarnessLaunch: Sendable, Equatable {
         }
         return arguments
     }
+
     /// pi's rpc mode, `pi --mode rpc`: JSONL both ways on stdio, one process
     /// per session. `--session-id` opens the session or creates it, so a new
     /// session and a resumed one are one line; `--fork` copies a whole one
@@ -246,17 +245,14 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// `piSettlesTurn` is not the rpc this drives, and is refused.
     public static func pi(_ spec: AgentProtocol_V1_AgentSpec, program: String? = nil, mcp: MCP? = nil,
                           path: String? = ProcessInfo.processInfo.environment["PATH"]) throws(Problem) -> HarnessLaunch {
-        // A fork from a point opens the session forked from and asks pi for
-        // the branch (PiClient.open), and pi can refuse it then: the agent
-        // would run on in the conversation it was meant to copy, not leave it
-        // as it was (common.proto's fork). Refused here, before pi opens
-        // anything, until a fork that fails ends the agent.
+        // A fork pi declines would leave the agent running in the session it
+        // was meant to copy (common.proto's fork), so a fork from a point is
+        // refused until a failed fork ends the agent.
         guard !(spec.forkSession && !spec.forkAt.isEmpty) else {
             throw .notDriven("a pi fork from a point isn't driven yet: fork the whole session, or resume it")
         }
         guard let executable = program ?? locate("pi", path: path) else { throw .notFound("pi") }
-        // A turn ends at `agent_settled`, which an older pi's rpc doesn't carry:
-        // every turn there would stay open, so it isn't driven at all.
+        // An older pi's rpc has no `agent_settled`, so every turn would stay open.
         guard let version = Self.version(of: executable) else {
             throw .notDriven("what version `\(executable) --version` says couldn't be read, and the wrapper needs \(piSettlesTurn) or later: its rpc carries what is driven here")
         }
@@ -429,9 +425,8 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// the agent's token (AGENT_TOKEN_FD, AGENT_TOKEN_FILE, AGENT_TOKEN),
     /// which is the wrapper's to show, not the harness's to be handed. The
     /// wrapper unsets them too (AgentToken.removeFromEnvironment). The
-    /// approval gate's variable is the launch's alone to set, never
-    /// inherited: an auto-mode session must load the extension with no gate
-    /// even if the wrapper itself was started with one in its environment.
+    /// approval gate's variable is never inherited: an auto-mode session must
+    /// have no gate even if the wrapper was started with one set.
     public static func environment(from wrapper: [String: String]) -> [String: String] {
         wrapper.filter { !TokenHandover.variables.contains($0.key) && $0.key != approvalsVariable }
     }

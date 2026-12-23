@@ -81,10 +81,8 @@ if !options.spec.resumeSessionID.isEmpty {
 // its permission prompts asked of it (MCPRelay), for Claude, Codex and pi.
 // Codex asks for permission over its app server, not with `approve`, so
 // its server offers no `approve`; its approvals go through the relay all
-// the same (AgentCore). pi asks with its extension's `confirm` dialog, not
-// with `approve`, so its server offers none either: its approvals go
-// through the relay too, and the driver's messages come through it all the
-// same.
+// the same (AgentCore), as pi's do: it asks with its extension's `confirm`
+// dialog.
 let isClaude = ["claude", ""].contains(options.spec.harness)
 let relay = MCPRelay(hasDriver: options.driverURL != nil, asksPermission: isClaude && !options.spec.skipPermissions, log: log)
 let mcpServer: MCPSocketServer? = {

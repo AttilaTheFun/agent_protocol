@@ -3,11 +3,11 @@ import Foundation
 
 /// The wrapper's side of `pi --mode rpc`: one process per session, commands a
 /// line on its stdin (each with an id, its answer correlated by that id), the
-/// run's events a line on its stdout. A
-/// message is a `prompt`; the run ends at `agent_settled`; the process stays
-/// up, so the next message carries on in it. What pi says comes back as events
-/// for AgentCore, and what the wrapper must write back beside them. Each step
-/// returns the lines to write to pi's stdin, in order.
+/// run's events a line on its stdout. A message is a `prompt`; the run ends at
+/// `agent_settled`; the process stays up, so the next message carries on in
+/// it. What pi says comes back as events for AgentCore, and what the wrapper
+/// must write back beside them. Each step returns the lines to write to pi's
+/// stdin, in order.
 struct PiClient: Sendable {
     /// How the session is started: from the agent's spec and launch.
     struct Settings: Sendable, Equatable {
@@ -92,8 +92,7 @@ struct PiClient: Sendable {
     // MARK: - Asking
 
     /// The first lines: `get_state`, which says the session, the model and the
-    /// window it runs. A fork from a point is not asked for here: the launch
-    /// refuses it (`HarnessLaunch.pi`), so the rpc command had no caller.
+    /// window it runs.
     mutating func open() -> [String] {
         [request("get_state", [:], as: .state)]
     }
@@ -104,9 +103,8 @@ struct PiClient: Sendable {
         return [request("prompt", ["message": text], as: .prompt)]
     }
 
-    /// The run under way aborted. `abort` waits for the session to be idle, so
-    /// every dialog open is cancelled first (PiClient.cancel): an unanswered
-    /// one holds it off for good.
+    /// `abort` alone. It waits for the session to be idle, which an open dialog
+    /// prevents: use `interrupt`.
     mutating func abort() -> [String] {
         [request("abort", [:], as: .abort)]
     }

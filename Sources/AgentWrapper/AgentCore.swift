@@ -273,17 +273,11 @@ public actor AgentCore {
             }
         }
         if let settings = launch.pi {
-            // pi says what it does as it begins, as Claude's partial messages
-            // do. Its session (and, after a fork, the copy's id) comes with
-            // `get_state`'s answer.
+            // The session id (the copy's, after a fork) comes with `get_state`.
             streaming = true
             var client = PiClient(settings: .init(model: settings.model, effort: settings.effort, approvals: piApprovals))
             write(client.open())
             pi = client
-            // In manual mode the launch turned the extension's gate on
-            // (`VISOR_APPROVALS`), and every tool that isn't read-only comes
-            // back as a confirm dialog the driver answers (takePi). Nothing is
-            // said of it unasked: the request is the telling.
         }
         Task { [weak self] in
             for await line in lines.stream { await self?.take(line) }
@@ -310,9 +304,8 @@ public actor AgentCore {
             return false
         }
         if var client = pi, let command = CodexCommand(text) {
-            // pi's `/compact` is a command of its own (PiClient.compact); the
-            // wrapper's others are Codex's, and a pi agent that gets one as a
-            // turn's words would answer it with a model's. A notice instead.
+            // Only `/compact` has a pi counterpart; sent on as a turn's words,
+            // the others would be answered by the model.
             guard commandsTaken.insert(id).inserted else { return false }
             switch command {
             case .compact:
@@ -338,10 +331,7 @@ public actor AgentCore {
     /// A question on the side (DriverMessage.side_question), answered from
     /// the conversation so far without touching it, its answer told
     /// (WrapperOutput.sideAnswer) by the question's id: Claude's
-    /// `side_question` control request, as Visor's host path asks it
-    /// (`DriverMessage.side_question` sent down by
-    /// `libraries/visor_driver/Sources/DrivenProcess.swift`'s
-    /// `askSide(_:after:)`, the answer matched by the id it was sent with);
+    /// `side_question` control request, as Visor's host path asks it;
     /// Codex's ephemeral copy of the thread, a turn of its own there
     /// (CodexClient.askSide). One that can't be asked is answered with
     /// why.
@@ -357,10 +347,8 @@ public actor AgentCore {
             return
         }
         if pi != nil {
-            // pi has no ephemeral copy of a session: clone, ask, switch back
-            // is the arrangement, and none of it is written yet
-            // (docs/pi-harness.md §8). Said as the answer rather than a failure,
-            // so the asker's question reads back with why it has none.
+            // pi has no ephemeral copy of a session (docs/pi-harness.md §8):
+            // answered with why rather than failed.
             return sideAnswered(asked.id, answer: "pi has no side question: it keeps no copy of this session to ask one off, so the question was not sent.", failure: nil)
         }
         guard let input else { return sideAnswered(asked.id, answer: nil, failure: "The agent isn't running.") }
@@ -607,12 +595,12 @@ public actor AgentCore {
     /// Words a connection was told after taking them, and then did not reach:
     /// kept again for the next one, in their order and ahead of anything newer.
     public func oweBack(_ words: [String]) {
-        guard !words.isEmpty, watchers.isEmpty else { return }
+        guard !words.isEmpty else { return }
         owedNotices.insert(contentsOf: words, at: 0)
-        while owedNotices.count > Self.owedNoticesKept { owedNotices.remove(at: max(1, owedNotices.count - 1)) }
+        if owedNotices.count > Self.owedNoticesKept { owedNotices.removeFirst(owedNotices.count - Self.owedNoticesKept) }
     }
 
-    /// Why it ended, once it has, as a look: nothing is attached.
+    /// Why it ended, once it has; unlike `ended()`, it doesn't attach.
     public var endedReason: String? { endedBecause }
 
     /// Why it ended, once it has.
@@ -1082,10 +1070,9 @@ public actor AgentCore {
         guard piAsks[dialog] == asked else { return }
         piAsks[dialog] = nil
         guard var client = pi else { return }
-        let allow: Bool
-        switch decision {
-        case .allow: allow = true
-        case .deny: allow = false
+        let allow = switch decision {
+        case .allow: true
+        case .deny: false
         }
         write(client.answer(dialog: dialog, allow: allow))
         pi = client
@@ -1397,17 +1384,12 @@ public actor AgentCore {
     }
 
     /// Something the session's user should hear: logged always, told to a
-    /// watcher if one is attached, and kept for the first that attaches if not
-    /// (a driver connects after the core starts, and a job's own prompt is
-    /// handled before it does). Kept for the first attach, not the first
-    /// delivery: a stream attached and dropped unread takes the backlog, and a
-    /// core that has already ended gives one that attaches later none of it.
+    /// watcher if one is attached, else kept for the first that attaches (a
+    /// driver connects after the core starts).
     private func notice(_ words: String) {
         log(words)
         if watchers.isEmpty {
             owedNotices.append(words)
-            // The oldest goes: the newest are the ones a driver that attaches
-            // has not heard, and no notice is worth more than the next.
             if owedNotices.count > Self.owedNoticesKept { owedNotices.remove(at: 0) }
         } else {
             tell(.notice(words))

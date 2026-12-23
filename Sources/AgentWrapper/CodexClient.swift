@@ -1,14 +1,15 @@
 import AgentProtocol
 import Foundation
 
-/// The wrapper's side of Codex's app server, driven as Visor's Codex sessions
-/// were: `initialize`, then a thread started (or resumed by id) at once, so the
-/// agent has its session before its first message; each message a turn on that
-/// thread (`turn/start`), interrupted in place (`turn/interrupt`), the thread
-/// kept for the next. What the server says comes back as events for AgentCore,
-/// and what it asks (an approval, a question) as an approval for the driver,
-/// answered under the request's id. Each step returns the lines to write to the
-/// server's stdin, in order.
+/// The wrapper's side of Codex's app server, as Visor's
+/// CodexAppServerProcess drove it: `initialize`, then a thread started (or
+/// resumed by id) at once, so the agent has its session before its first
+/// message; each message a turn on that thread (`turn/start`), interrupted
+/// in place (`turn/interrupt`), the thread kept for the next. What the
+/// server says comes back as events for AgentCore, and what it asks (an
+/// approval, a question) as an approval for the driver, answered under the
+/// request's id. Each step returns the lines to write to the server's
+/// stdin, in order.
 struct CodexClient: Sendable {
     /// How the thread is started: from the agent's spec and launch.
     struct Settings: Sendable, Equatable {
@@ -60,9 +61,7 @@ struct CodexClient: Sendable {
         case approval(id: String, tool: String, summary: String, inputJSON: String, toolUseID: String)
         /// An approval asked no longer waits.
         case withdrawn(id: String)
-        /// Something to say in the wrapper's log; a Codex notice is not told to
-        /// the driver yet, though the wrapper has the channel (`DriverLink`'s
-        /// `notice`) and uses it for the memory guard's.
+        /// Something to say in the wrapper's log (there's nowhere else yet).
         case notice(String)
         /// Something for the session's user (WrapperMessage.notice): a command
         /// of Codex's that it refused.
@@ -187,9 +186,9 @@ struct CodexClient: Sendable {
         return [request("turn/interrupt", ["threadId": threadID, "turnId": turnID], as: .interrupt)]
     }
 
-    /// One of Codex's own commands, as requests on the thread. A goal is set as
-    /// the user's (Codex takes a change from anyone else as no authority of the
-    /// user's).
+    /// One of Codex's own commands, as requests on the thread (Visor's
+    /// CodexAppServerProcess+Commands). A goal is set as the user's (Codex
+    /// takes a change from anyone else as no authority of the user's).
     mutating func command(_ command: CodexCommand) -> (lines: [String], notice: String?) {
         guard let threadID else { return ([], "Codex's thread isn't ready yet: send the command again in a moment.") }
         func goal(_ change: [String: String]) -> [String] {
