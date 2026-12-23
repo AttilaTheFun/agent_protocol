@@ -80,4 +80,48 @@ final class RefusedConnectTests: XCTestCase {
         XCTAssertEqual(heard, [#"pi has no counterpart for "/goal ship it": it wasn't sent"#],
                        "the notice waited for the connection that was let in")
     }
+
+    /// The notices a refused connection took go back ahead of newer ones, keep
+    /// the newest twenty, and are told to the next attach even when a watcher
+    /// is already attached.
+    func testNoticesTakenByARefusedConnectionComeBackInOrderAndBounded() async throws {
+        var agent = AgentProtocol_V1_AgentID()
+        agent.uuid = "a-owed"
+        agent.dispatcherURL = "http://dispatcher"
+        var spec = AgentProtocol_V1_AgentSpec()
+        spec.harness = "echo"
+        let core = AgentCore(agent: agent, spec: spec, launch: .echo)
+        try await core.start()
+
+        await core.oweBack((1...25).map { "n\($0)" })
+        let watching = await core.attach()
+        let told = try await Self.firstNotice(watching.changes)
+        XCTAssertEqual(told, (6...25).map { "n\($0)" }.joined(separator: "\n"), "the newest twenty, in their order")
+
+        await core.oweBack(["again"])
+        let second = await core.attach()
+        let backAgain = try await Self.firstNotice(second.changes)
+        XCTAssertEqual(backAgain, "again", "told to an attach made while another watcher is attached")
+
+        await core.stop(grace: .milliseconds(200))
+        _ = await core.ended()
+    }
+
+    private static func firstNotice(_ changes: AsyncStream<WrapperOutput>) async throws -> String? {
+        try await withThrowingTaskGroup(of: String?.self) { group in
+            group.addTask {
+                for await output in changes {
+                    if case .notice(let words) = output { return words }
+                }
+                return nil
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(5))
+                return nil
+            }
+            let first = try await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
 }
