@@ -63,12 +63,12 @@ out of a container, and all of an agent's outbound traffic, goes through it.
 swift build                    # AgentProtocol and agent-wrapper
 swift test
 tools/generate.sh              # the protos' Swift, after changing a proto (needs protoc)
-tools/build_static.sh out      # agent-wrapper as one static file per Linux architecture (Swift 6.4.0)
+tools/build_static.sh out      # agent-wrapper as one static file per Linux architecture (Swift 6.4.2 or 6.4.0)
 ```
 
-CI runs on Nimbus' self-hosted runners alone (`agent_protocol-ci`):
-single-use containers of Swift's 6.4.0 image, by digest, given curl and
-Python by `tools/ci/job_tools.sh`. A fork's pull request reaches no runner,
+CI runs on Nimbus' self-hosted runners alone (`ci`): single-use containers
+of juicebox's CI image, the one every repository uses, which has Swift
+6.4.2. A fork's pull request reaches no runner,
 so it is built once a branch of this repository carries it.
 
 Releases go through Reviews, as Logan's other repositories' do. CI's `run:
