@@ -61,7 +61,7 @@ defaults:
     shell: bash
 jobs:
   # A push to main, or a pull request from a branch of this repository: the
-  # build, on Nimbus' runners (a single-use container of Swift's image). The
+  # build, on Nimbus' runners (a single-use container of the ci image). The
   # required check, and main's head's.
   container:
     if: >-
@@ -107,8 +107,15 @@ jobs:
         run: tools/ci/job_tools.sh
       - name: The package and its tests
         run: swift build --build-tests
+      # Without the capabilities that read any process's /proc, which the ci
+      # runner's root has: with them TokenHandoverTests skips the tests that
+      # the wrapper's token can't be read there.
       - name: The tests
-        run: swift test --skip-build --filter '^AgentWrapperTests\.' 2>&1 | tee "$RUNNER_TEMP/wrapper.log"
+        run: |
+          caps=-sys_ptrace,-sys_admin,-perfmon
+          setpriv --ambient-caps "$caps" --inh-caps "$caps" --bounding-set "$caps" \
+            swift test --skip-build --filter '^AgentWrapperTests\.' 2>&1 | tee "$RUNNER_TEMP/wrapper.log"
+          ! grep -q "Test skipped" "$RUNNER_TEMP/wrapper.log" || { echo "::error::tests were skipped"; exit 1; }
       # Untrusted text reaches the shell through env, never ${{ }} in run.
       - name: The proof
         if: ${{ !cancelled() }}
