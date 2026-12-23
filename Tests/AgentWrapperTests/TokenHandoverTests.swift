@@ -107,8 +107,9 @@ final class TokenHandoverTests: XCTestCase {
     /// would: its own environment, and the wrapper's (its parent's)
     /// /proc/<pid>/environ, fd/0, mem and maps, each opened as a process of
     /// the same user, and its own /proc/self/environ (dumpable again from
-    /// its exec). It writes what it found to STAND_IN_REPORT, then says its
-    /// session and ends.
+    /// its exec). The tests' tokens all start `eyJ.`, which no real one does:
+    /// a CI job's environment has the runner's own (NIMBUS_GRANT). It writes
+    /// what it found to STAND_IN_REPORT, then says its session and ends.
     static let standIn = FakeClaude.write(#"""
     import errno, json, os, sys
     wrapper = os.getppid()
@@ -119,7 +120,7 @@ final class TokenHandoverTests: XCTestCase {
         except OSError as e:
             return errno.errorcode.get(e.errno, str(e.errno))
     found = {"environment": sorted(k for k in os.environ if k.startswith("AGENT_TOKEN")),
-             "token in environment": any("eyJ" in v for v in os.environ.values()),
+             "token in environment": any("eyJ." in v for v in os.environ.values()),
              "environ": tried("/proc/%d/environ" % wrapper),
              "fd/0": tried("/proc/%d/fd/0" % wrapper),
              "mem": tried("/proc/%d/mem" % wrapper),
