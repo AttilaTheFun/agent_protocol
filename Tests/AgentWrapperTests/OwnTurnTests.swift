@@ -51,9 +51,6 @@ final class OwnTurnTests: XCTestCase {
 
     static let path = FakeClaude.write(script)
 
-    /// A state in a few words (PartialMessageTests.said).
-    static func said(_ state: AgentProtocol_V1_EphemeralState) -> String { PartialMessageTests.said(state) }
-
     func testATurnClaudeBeginsItselfIsBusyAndAMessageSentMeanwhileWaitsForItsEnd() async throws {
         var spec = AgentProtocol_V1_AgentSpec()
         spec.harness = "claude"
@@ -69,7 +66,7 @@ final class OwnTurnTests: XCTestCase {
             var idles = 0
             for await output in watching.changes {
                 guard case .state(let state) = output else { continue }
-                let words = Self.said(state)
+                let words = Said.said(state)
                 if words != said.last { said.append(words) }
                 if !state.busy, said.count > 1 {
                     idles += 1

@@ -49,8 +49,8 @@ public nonisolated struct AgentProtocol_V1_AgentSpec: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The program the wrapper runs: "claude", "codex", "openrouter", or
-  /// "echo" (built in: answers each message with its words, for tests).
+  /// The program the wrapper runs: "claude", "codex", "pi", "openrouter",
+  /// or "echo" (built in: answers each message with its words, for tests).
   public var harness: String = String()
 
   /// The model, as the harness names it; empty for its default.

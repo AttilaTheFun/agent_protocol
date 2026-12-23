@@ -84,6 +84,72 @@ final class DriverLinkTests: XCTestCase {
         }
     }
 
+    /// A pi job with a prompt of its own tells its driver nothing as the turn
+    /// begins: manual mode's gate is pi's own and asks when a tool does, and a
+    /// job that asked to skip permissions asks nothing at all. The driver's
+    /// hello is the proof it was watching (`piNoticesAtADriver`).
+    func testAPiJobsFirstTurnTellsItsDriverNoGateNotice() async throws {
+        let manual = try await Self.piNoticesAtADriver(skipPermissions: false)
+        XCTAssertEqual(manual, [], "manual mode sends no gate notice")
+        let skipped = try await Self.piNoticesAtADriver(skipPermissions: true)
+        XCTAssertEqual(skipped, [], "and a job that asked to skip permissions is told nothing")
+    }
+
+    /// A pi core with a prompt of its own, and a driver at the other end: the
+    /// notices the driver heard.
+    private static func piNoticesAtADriver(skipPermissions: Bool) async throws -> [String] {
+        let driver = TestDriver()
+        let transport = HTTP2ServerTransport.Posix(address: .ipv4(host: "127.0.0.1", port: 0), transportSecurity: .plaintext)
+        var heard: [String] = []
+        var sawHello = false
+        try await withGRPCServer(transport: transport, services: [driver]) { server in
+            let address = try await transport.listeningAddress
+            let port = try XCTUnwrap(address.ipv4?.port)
+            let script = try FakePi.script(onPrompt: [#"{"type":"agent_start"}"#])
+            let log = FileManager.default.temporaryDirectory
+                .appendingPathComponent("fake-pi-link-\(UUID().uuidString.prefix(8)).log")
+            var spec = AgentProtocol_V1_AgentSpec()
+            spec.harness = "pi"
+            spec.prompt = "go"
+            spec.skipPermissions = skipPermissions
+            spec.workingDirectory = FileManager.default.temporaryDirectory.path
+            var agent = AgentProtocol_V1_AgentID()
+            agent.uuid = "a9"
+            agent.dispatcherURL = "http://dispatcher"
+            var launch = try HarnessLaunch.for(spec, piProgram: FakePi.path)
+            launch.arguments += [script, log.path]
+            let core = AgentCore(agent: agent, spec: spec, launch: launch)
+            try await core.start()
+            let link = try XCTUnwrap(DriverLink(url: "http://127.0.0.1:\(port)", core: core, hostName: "test-host"))
+            let linking = Task { await link.run() }
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline {
+                let messages = driver.heard.withLock { $0 }
+                if let hello = messages.first(where: { if case .hello = $0.message { return true }; return false }) {
+                    // The driver answers the hello (as a runner does), then the
+                    // stream is given a moment to carry the notice.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    heard = driver.heard.withLock { all in
+                        all.compactMap { message in
+                            if case .notice(let words) = message.message { return words }
+                            return nil
+                        }
+                    }
+                    sawHello = true
+                    _ = hello
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            await core.stop(grace: .milliseconds(200))
+            linking.cancel()
+            _ = await core.ended()
+            server.beginGracefulShutdown()
+        }
+        XCTAssertTrue(sawHello, "the driver never heard from the wrapper, so this says nothing")
+        return heard
+    }
+
     /// A native session's wrapper reaches its driver at a socket file
     /// (`unix:///path`), as Visor gives it one: the same stream, no port.
     func testTheWrapperReachesItsDriverAtASocketFile() async throws {

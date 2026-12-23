@@ -42,10 +42,11 @@ import Foundation
 /// without asking whatever the job says: a runner passes it when the job
 /// has no `skipPermissions` (as runners always have) or it is true.
 ///
-///     agent-wrapper --agent <uuid> --dispatcher <url> [--harness claude|codex|echo] [--model m] [--effort e]
+///     agent-wrapper --agent <uuid> --dispatcher <url> [--harness claude|codex|pi|echo] [--model m] [--effort e]
 ///                   [--cwd dir] [--title t] [--prompt text] [--resume id] [--skip-permissions] [--label key=value]…
 ///
-/// AGENT_WRAPPER_CLAUDE stands in for `claude`, AGENT_WRAPPER_CODEX for `codex`.
+/// AGENT_WRAPPER_CLAUDE stands in for `claude`, AGENT_WRAPPER_CODEX for
+/// `codex`, AGENT_WRAPPER_PI for `pi`.
 public struct WrapperOptions: Sendable, Equatable {
     public var agent = AgentProtocol_V1_AgentID()
     public var spec = AgentProtocol_V1_AgentSpec()
@@ -54,6 +55,7 @@ public struct WrapperOptions: Sendable, Equatable {
     public var runner: String?
     public var claudeProgram: String?
     public var codexProgram: String?
+    public var piProgram: String?
     /// A resumed session's repositories (AGENT_JOB's `sources`), cloned
     /// under `sourcesDirectory` before it starts.
     public var sources: [AgentProtocol_V1_Source] = []
@@ -82,7 +84,7 @@ public struct WrapperOptions: Sendable, Equatable {
     }
 
     public static let usage = """
-        Usage: agent-wrapper --agent <uuid> --dispatcher <url> [--harness claude|codex|echo] [--model m] [--effort e]
+        Usage: agent-wrapper --agent <uuid> --dispatcher <url> [--harness claude|codex|pi|echo] [--model m] [--effort e]
                              [--cwd dir] [--title t] [--prompt text] [--resume id] [--skip-permissions] [--label key=value]…
         Or, as a runner starts it: AGENT_ID=<uuid>@<url> AGENT_JOB=<json> [AGENT_DISPATCHER_URL] [AGENT_DRIVER_URL] [AGENT_RUNNER] [AGENT_TOKEN_FD | AGENT_TOKEN_FILE].
         """
@@ -103,6 +105,7 @@ public struct WrapperOptions: Sendable, Equatable {
         runner = Self.given(environment["AGENT_RUNNER"])
         claudeProgram = Self.given(environment["AGENT_WRAPPER_CLAUDE"])
         codexProgram = Self.given(environment["AGENT_WRAPPER_CODEX"])
+        piProgram = Self.given(environment["AGENT_WRAPPER_PI"])
         sourcesDirectory = Self.given(environment["AGENT_SOURCES_DIR"])
         token = Self.given(environment["AGENT_TOKEN"])
         tokenFile = Self.given(environment["AGENT_TOKEN_FILE"])

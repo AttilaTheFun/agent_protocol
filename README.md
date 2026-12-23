@@ -15,8 +15,8 @@ Shireworks are standalone apps; this is how they interact.
     across harnesses, over gRPC, outbound from the agent. Visor's server
     implements it.
   - **AgentWrapper**: the wrapper itself, for the runner that started it.
-- **`agent-wrapper`**: normalizes Claude, Codex and the other harnesses into
-  one interface, and keeps what isn't in their logs (thinking, subagents,
+- **`agent-wrapper`**: normalizes Claude, Codex, pi and the other harnesses
+  into one interface, and keeps what isn't in their logs (thinking, subagents,
   tool calls under way) and the queued messages. The driver is optional:
   without one, a job runs headless.
 - **`agent-network`**: a container's only network (docs/retiring-multipass.md,
@@ -145,15 +145,18 @@ AGENT_DRIVER_URL=http://127.0.0.1:7434 agent-wrapper --agent <uuid> --dispatcher
     --harness claude --cwd ~/Developer/project --title "A task" --prompt "Start here"
 ```
 
-It runs the harness (Claude Code in print mode, stream JSON both ways; or
-Codex's app server with `--harness codex`), sends its first prompt, and
-takes later messages from its driver. It ends when the agent does.
-`AGENT_WRAPPER_CLAUDE` stands in for `claude` and `AGENT_WRAPPER_CODEX` for
-`codex`, as the tests' stand-ins do. `agent-wrapper --version` says its
-version (its release's), which its hello carries too (`WrapperHello.version`);
-a release is proposed only when `WrapperVersion.current` is its version.
+It runs the harness (Claude Code in print mode, stream JSON both ways; Codex's
+app server with `--harness codex`; pi's rpc mode with `--harness pi`), sends
+its first prompt, and takes later messages from its driver. It ends when the
+agent does. `AGENT_WRAPPER_CLAUDE` stands in for `claude`,
+`AGENT_WRAPPER_CODEX` for `codex` and `AGENT_WRAPPER_PI` for `pi`, as the
+tests' stand-ins do.
+`agent-wrapper --version` says its version (its release's), which its hello
+carries too (`WrapperHello.version`); a release is proposed only when
+`WrapperVersion.current` is its version.
 
-**Codex** runs as Visor's server ran it (CodexAppServerProcess):
+**Codex** is run as `codex app-server`, with the features Visor's Codex
+sessions needed turned on:
 `codex app-server -c features.default_mode_request_user_input=true -c
 suppress_unstable_features_warning=true`, plus the MCP server "visor" as
 `-c mcp_servers.visor.…` (the same `agent-wrapper mcp`, no `approve`),
@@ -191,8 +194,50 @@ speaking JSON-RPC a line on stdio:
 - `/goal …`, `/compact` and `/review …` are Codex's own requests, not
   turns, as in Visor.
 - Not yet for Codex: moving its conversation between computers
-  (`Conversation`, `ReturnConversation` are Claude's), and anything the
-  protocol has no field for (rate limits, the goal, notices).
+  (`Conversation`, `ReturnConversation` are Claude's) and the goal. Its notices
+  are logged, not told to the driver, though the wrapper has the channel; its
+  plan's limits and spending are told (the driver's `limits`).
+
+**pi** is launched in its rpc mode (`pi --mode rpc`), one
+process per session, JSONL both ways on stdio (docs/pi-harness.md):
+- One launch line for a new session and a resumed one: `--session-id <id>`
+  opens the session or creates it. A fork of the whole session is `--fork <id>
+  --session-id <a new id>`; a fork from a point is refused at launch, with why,
+  until a fork pi declines can't leave the agent in the session it was meant to
+  copy. The model is `--model <provider/id>` and the effort `--thinking <level>`
+  (`off` to `max`), and both change live (`set_model`, `set_thinking_level`); the
+  level pi reports is the one the model takes, not the one asked for.
+- A message is a `prompt`. A turn ends at `agent_settled`, not at `agent_end`
+  (a retry, a compaction retry or a follow-up can still run);
+  the answer's `disposition` of `handled` means one of pi's own commands took
+  the message, so no run began and none will. A command pi refuses is a turn
+  that ends there too, with its reason told. An interrupt cancels the dialogs
+  pi's own extensions ask — the wrapper has no one to ask — and then sends
+  `abort`, which waits for the session to be idle; one that hasn't settled 20 s
+  later ends the harness, and the conversation (pi's own file) goes on in a
+  session that resumes it.
+- Its rows are Claude-shaped: a tool call from `tool_execution_start`/`_end`
+  (its arguments cut as Claude's are), thinking and words from
+  `message_update`, the context's tokens and the session's spend (the input,
+  the cache's share, the output and pi's price) from the assistant's
+  `message_end`, and the model's window from `get_state`.
+- `/compact` is pi's own command; the wrapper's others (`/goal`, `/review`)
+  are Codex's, and a pi session is told they have no counterpart instead of
+  being sent them as a turn's words.
+- Its MCP server is the same `agent-wrapper mcp`, registered as a **stdio**
+  server by a one-file extension the wrapper writes and passes with `-e`: pi
+  reaches MCP over stdio or streamable HTTP, never a unix socket. The user's pi
+  configuration is never written, and one the user named `visor` wins over it.
+- pi has no permission prompts of its own, so the wrapper's extension is its
+  gate: every tool that isn't a read-only builtin (`read`, `ls`, `grep`,
+  `find`) asks the driver's approval through a `confirm` dialog, and a call
+  that isn't allowed is blocked with `Denied by the user`. Its server offers
+  no `approve` — the approvals go through the relay, as Codex's do. With
+  `skipPermissions` the same extension loads with no gate, nothing is asked,
+  and the session is told nothing; a manual one is told as its first turn
+  begins — or, if no driver is attached yet, when one attaches.
+- Not yet for pi: a side question (the wrapper answers with why), and moving
+  its conversation between computers (it resumes from its own folder).
 
 **A session moved to a runner** comes as a job with `resume_session_id` and
 `sources`. Before the harness starts, the wrapper:
@@ -274,6 +319,10 @@ false, and leaves the key out when it doesn't. The wrapper:
 - no `skipPermissions`: it asks, as false does, unless the runner passes
   `--skip-permissions`;
 - `--skip-permissions` makes any job act, whatever `AGENT_JOB` says.
+- pi has the wrapper's gate as its counterpart: without `skipPermissions` a
+  call that isn't read-only asks the driver, and with it there is no gate and
+  nothing is asked. Nothing is said of the gate up front: the approval request
+  a tool raises is the telling.
 
 What a runner does with `--skip-permissions`:
 
@@ -479,8 +528,9 @@ refuses them coming down). Answer with how many files it took. The agent's
 `ended` follows on `Connect`.
 
 Not yet: model changes, and the AgentWrapper
-service. Its harnesses come from Visor's agent code (visor_agent):
-Claude's, and Codex's (CodexAppServerProcess, CodexOutput).
+service. Its harnesses are Claude's, Codex's and pi's, each one's stream
+read into the wrapper's own rows and states, so a driver sees the same
+shape whichever harness runs.
 
 ## Licence
 

@@ -19,8 +19,8 @@ message AgentID {
 
 // What an agent is started with.
 message AgentSpec {
-  // The program the wrapper runs: "claude", "codex", "openrouter", or
-  // "echo" (built in: answers each message with its words, for tests).
+  // The program the wrapper runs: "claude", "codex", "pi", "openrouter",
+  // or "echo" (built in: answers each message with its words, for tests).
   string harness = 1;
   // The model, as the harness names it; empty for its default.
   string model = 2;

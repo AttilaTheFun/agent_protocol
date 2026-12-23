@@ -2,6 +2,7 @@ import AgentProtocol
 import Foundation
 import GRPCCore
 import GRPCNIOTransportHTTP2
+import Synchronization
 
 /// The wrapper's line to its driver (AGENT_DRIVER_URL): dialled out, kept
 /// open, dialled again after a drop, until the agent ends. On each
@@ -54,18 +55,28 @@ public struct DriverLink: Sendable {
     public func run() async {
         var pause: Duration = .seconds(1)
         while !Task.isCancelled {
-            let ended = await core.attach().ended
+            let ended = await core.endedReason
             if ended != nil { return }
             do {
                 try await connectOnce()
                 pause = .seconds(1)
+            } catch let refused as RefusedBeforeArrival {
+                await core.oweBack(refused.owed)
+                log("driver \(address): \(refused.reason)")
             } catch {
                 log("driver \(address): \(error)")
             }
-            if await core.attach().ended != nil { return }
+            if await core.endedReason != nil { return }
             try? await Task.sleep(for: pause)
             pause = min(pause * 2, .seconds(30))
         }
+    }
+
+    /// Told, and then refused: this connection took the owed words and never
+    /// reached its far end, so they go back for the next one.
+    struct RefusedBeforeArrival: Error {
+        let owed: [String]
+        let reason: any Error
     }
 
     private func connectOnce() async throws {
@@ -75,10 +86,13 @@ public struct DriverLink: Sendable {
         let token = self.token
         let relay = self.relay
         let link = self
-        try await withGRPCClient(transport: transport) { client in
+        let owedTaken = Mutex<[String]>([])
+        do {
+            try await withGRPCClient(transport: transport) { client in
             let driver = AgentProtocol_V1_AgentDriver.Client(wrapping: client)
             try await driver.connect(metadata: token.metadata, requestProducer: { writer in
-                let (rows, state, sessionID, ended, changes) = await core.attach()
+                let (rows, state, sessionID, ended, changes, owed) = await core.attachPending()
+                owedTaken.withLock { $0 = owed }
                 var first = hello
                 first.sessionID = sessionID
                 try await writer.write(.with { $0.hello = first })
@@ -91,6 +105,11 @@ public struct DriverLink: Sendable {
                     try await writer.write(.with { $0.ended = ended })
                     return
                 }
+                // The call is through: the words a user was owed are told now.
+                // Telling them at attach spent them on a connection that could
+                // still be refused, and a refusal reaches here as a throw after
+                // these writes looked like they went.
+                await core.sayOwed()
                 // What changes, and the relay's messages, in one line.
                 let (outgoing, sending) = AsyncStream<AgentProtocol_V1_WrapperMessage>.makeStream()
                 let alreadySent = sent
@@ -136,6 +155,11 @@ public struct DriverLink: Sendable {
                     }
                 }
             })
+            }
+        } catch let refusal as RPCError where refusal.code == .unauthenticated || refusal.code == .permissionDenied {
+            // The driver would not take this connection (a wrapper with no
+            // token is refused like this): nothing written above arrived.
+            throw RefusedBeforeArrival(owed: owedTaken.withLock { $0 }, reason: refusal)
         }
     }
 

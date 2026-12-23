@@ -25,6 +25,11 @@ public actor AgentCore {
     private var claudeGoals = ClaudeGoals(folder: ResumePreparation.claudeFolder())
     private var endedBecause: String?
     private var watchers: [UUID: AsyncStream<WrapperOutput>.Continuation] = [:]
+
+    /// Notices said while no watcher was attached, kept for the first one that
+    /// is: bounded, since a wrapper left driverless must not grow one.
+    private var owedNotices: [String] = []
+    private static let owedNoticesKept = 20
     private var endWaiters: [CheckedContinuation<String, Never>] = []
     /// The built-in echo harness: no process, each message answered here.
     private var echoing = false
@@ -71,8 +76,35 @@ public actor AgentCore {
     /// Codex's approvals asked of the driver: the relay's id for each, by
     /// the server's request's.
     private var codexAsks: [String: String] = [:]
+    /// pi's rpc client, for the `pi` harness: its commands and its lines.
+    private var pi: PiClient?
+    /// pi's assistant message under way: its row's id, the words so far (pi
+    /// sends a message's words as deltas), and how many it has had since this
+    /// wrapper started (a row's id must not repeat in the session, and a
+    /// restarted wrapper counts from one again).
+    private var piRow: String?
+    private var piText = ""
+    private var piMessages = 0
+    /// What tells this wrapper's pi rows from a wrapper before it in the same
+    /// session: a driver keeps a session's rows by id across an agent restart,
+    /// so a second `pi-1` would replace the first wrapper's row.
+    private let piTag = UUID().uuidString.lowercased()
+    /// The pi runs that have settled: an interrupt's grace ends the harness
+    /// only while the run it asked to end is still going (piGraceExpired).
+    private var piSettled = 0
+    /// How long a pi turn has to settle after an interrupt before its
+    /// harness is ended: a run still going after this long ends the process.
+    private let piInterruptGrace: Duration
+    /// codexAsks' pi: the dialog the gate waits on, by the relay's approval.
+    private var piAsks: [String: String] = [:]
+    /// Whether pi asks before acting (`VISOR_APPROVALS` in its launch): the
+    /// extension's gate is on, so a confirm dialog is the driver's to answer.
+    private let piApprovals: Bool
     /// Where a harness's own approvals go (MCPRelay.ask), in order.
     private let approvals: AsyncStream<ApprovalStep>.Continuation?
+    /// Whether there is a driver at the relay's other end to ask: with none,
+    /// an approval is cancelled rather than waited on.
+    private let hasDriver: Bool
     /// How many blocks of each message have come (a row's id is its
     /// message's and its place there), and the thinking each holds for
     /// its next row: of the turn under way.
@@ -126,14 +158,18 @@ public actor AgentCore {
     /// over its app server): the relay that asks Claude's of the driver.
     /// With none, they are declined.
     public init(agent: AgentProtocol_V1_AgentID, spec: AgentProtocol_V1_AgentSpec, launch: HarnessLaunch, approvals relay: MCPRelay? = nil,
-                memoryInterval: Duration = .seconds(5), log: @escaping @Sendable (String) -> Void = { _ in }) {
+                memoryInterval: Duration = .seconds(5), piInterruptGrace: Duration = .seconds(20),
+                log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.agent = agent
         self.spec = spec
         memoryGuard = MemoryGuard(limit: spec.memoryLimit)
         self.memoryInterval = memoryInterval
+        self.piInterruptGrace = piInterruptGrace
         effort = spec.effort
         self.launch = launch
         self.log = log
+        piApprovals = launch.environment[approvalsVariable] == "1"
+        hasDriver = relay?.hasDriver ?? false
         now.model = spec.model
         if let relay {
             let (steps, continuation) = AsyncStream<ApprovalStep>.makeStream()
@@ -236,6 +272,19 @@ public actor AgentCore {
                 tell(.sessionID(session))
             }
         }
+        if let settings = launch.pi {
+            // pi says what it does as it begins, as Claude's partial messages
+            // do. Its session (and, after a fork, the copy's id) comes with
+            // `get_state`'s answer.
+            streaming = true
+            var client = PiClient(settings: .init(model: settings.model, effort: settings.effort, approvals: piApprovals))
+            write(client.open())
+            pi = client
+            // In manual mode the launch turned the extension's gate on
+            // (`VISOR_APPROVALS`), and every tool that isn't read-only comes
+            // back as a confirm dialog the driver answers (takePi). Nothing is
+            // said of it unasked: the request is the telling.
+        }
         Task { [weak self] in
             for await line in lines.stream { await self?.take(line) }
         }
@@ -260,6 +309,20 @@ public actor AgentCore {
             write(lines)
             return false
         }
+        if var client = pi, let command = CodexCommand(text) {
+            // pi's `/compact` is a command of its own (PiClient.compact); the
+            // wrapper's others are Codex's, and a pi agent that gets one as a
+            // turn's words would answer it with a model's. A notice instead.
+            guard commandsTaken.insert(id).inserted else { return false }
+            switch command {
+            case .compact:
+                write(client.compact())
+            default:
+                notice("pi has no counterpart for \"\(text.trimmingCharacters(in: .whitespacesAndNewlines))\": it wasn't sent")
+            }
+            pi = client
+            return false
+        }
         if now.busy {
             waiting.append((id, text))
             now.queued = waiting.map(\.text)
@@ -275,7 +338,10 @@ public actor AgentCore {
     /// A question on the side (DriverMessage.side_question), answered from
     /// the conversation so far without touching it, its answer told
     /// (WrapperOutput.sideAnswer) by the question's id: Claude's
-    /// `side_question` control request, as Visor's host path asks it;
+    /// `side_question` control request, as Visor's host path asks it
+    /// (`DriverMessage.side_question` sent down by
+    /// `libraries/visor_driver/Sources/DrivenProcess.swift`'s
+    /// `askSide(_:after:)`, the answer matched by the id it was sent with);
     /// Codex's ephemeral copy of the thread, a turn of its own there
     /// (CodexClient.askSide). One that can't be asked is answered with
     /// why.
@@ -289,6 +355,13 @@ public actor AgentCore {
             if let failure { return sideAnswered(asked.id, answer: nil, failure: failure) }
             write(lines)
             return
+        }
+        if pi != nil {
+            // pi has no ephemeral copy of a session: clone, ask, switch back
+            // is the arrangement, and none of it is written yet
+            // (docs/pi-harness.md §8). Said as the answer rather than a failure,
+            // so the asker's question reads back with why it has none.
+            return sideAnswered(asked.id, answer: "pi has no side question: it keeps no copy of this session to ask one off, so the question was not sent.", failure: nil)
         }
         guard let input else { return sideAnswered(asked.id, answer: nil, failure: "The agent isn't running.") }
         let request = "side-" + UUID().uuidString.lowercased()
@@ -320,10 +393,9 @@ public actor AgentCore {
             tell(.state(now))
         }
         switch step {
-        case .stop(let target, let notice):
+        case .stop(let target, let words):
             kill(target, SIGTERM)
-            log(notice)
-            tell(.notice(notice))
+            notice(words)
         case .kill(let target):
             kill(target, SIGKILL)
         case nil:
@@ -366,6 +438,29 @@ public actor AgentCore {
             log("Codex's model \(client.settings.model.isEmpty ? "as it was" : client.settings.model), effort \(client.settings.effort.isEmpty ? "as it was" : client.settings.effort), from its next turn")
             return changed
         }
+        if var client = pi {
+            // Both are live: `set_model` in the provider and the id apart, and
+            // the level, which pi clamps to what the model takes (it says
+            // which as `thinking_level_changed`).
+            var sent = false
+            if !model.isEmpty, model != client.settings.model {
+                let (lines, notice) = client.setModel(model)
+                if let notice {
+                    log(notice)
+                } else {
+                    write(lines)
+                    sent = true
+                }
+            }
+            if !effort.isEmpty, effort != client.settings.effort {
+                write(client.setThinkingLevel(effort))
+                sent = true
+            }
+            pi = client
+            if sent { changed = true }
+            log("pi's model \(client.settings.model.isEmpty ? "as it was" : client.settings.model), thinking level \(client.settings.effort.isEmpty ? "as it was" : client.settings.effort), from now")
+            return changed
+        }
         guard !model.isEmpty, model != now.model else { return changed }
         if echoing {
             now.model = model
@@ -406,6 +501,24 @@ public actor AgentCore {
             // turn/completed, "interrupted".
             interrupted = true
             write(codex!.interrupt())
+            return true
+        }
+        if var client = pi {
+            // An open dialog holds `abort` off (measured), so every one the
+            // driver still waits on is cancelled first — and withdrawn from
+            // the relay with it — then the abort. One that doesn't settle by
+            // the grace ends the harness. The conversation is pi's own file; a
+            // resumed session goes on from it.
+            interrupted = true
+            withdrawPiAsks()
+            write(client.interrupt())
+            pi = client
+            let settled = piSettled
+            let grace = piInterruptGrace
+            Task { [weak self] in
+                try? await Task.sleep(for: grace)
+                await self?.piGraceExpired(settled)
+            }
             return true
         }
         guard let input else { return false }
@@ -453,9 +566,22 @@ public actor AgentCore {
     }
 
     /// What it has said and is doing, and from now on what changes: taken
-    /// together, so nothing falls between them.
+    /// together, so nothing falls between them. The notices owed to the first
+    /// watcher are told at once: for a caller that may never reach the far end
+    /// (a driver's connection can be refused) use `attachPending` and `sayOwed`
+    /// after its first write, so a refused call does not spend them.
     public func attach() -> (rows: [AgentProtocol_V1_TranscriptEntry], state: AgentProtocol_V1_EphemeralState, sessionID: String,
                              ended: String?, changes: AsyncStream<WrapperOutput>) {
+        let attached = attachPending()
+        sayOwed()
+        return (attached.rows, attached.state, attached.sessionID, attached.ended, attached.changes)
+    }
+
+    /// The same, with the owed notices left where they are for `sayOwed`, and
+    /// named, so a call that is refused before it arrives can `oweBack` them.
+    public func attachPending() -> (rows: [AgentProtocol_V1_TranscriptEntry], state: AgentProtocol_V1_EphemeralState,
+                                   sessionID: String, ended: String?, changes: AsyncStream<WrapperOutput>,
+                                   owed: [String]) {
         let (stream, continuation) = AsyncStream<WrapperOutput>.makeStream()
         if endedBecause != nil {
             continuation.finish()
@@ -464,8 +590,30 @@ public actor AgentCore {
             watchers[key] = continuation
             continuation.onTermination = { [weak self] _ in Task { await self?.detach(key) } }
         }
-        return (rows, now, session, endedBecause, stream)
+        return (rows, now, session, endedBecause, stream, owedNotices)
     }
+
+    /// The notices owed to the first watcher, told now and cleared. Nothing is
+    /// told when nothing is attached: they wait for the one that attaches.
+    public func sayOwed() {
+        guard !watchers.isEmpty, !owedNotices.isEmpty else { return }
+        let owed = owedNotices
+        owedNotices = []
+        // One notice, in the order they came: a driver with one slot (Visor's)
+        // would otherwise show only the last of them and lose the rest.
+        tell(.notice(owed.joined(separator: "\n")))
+    }
+
+    /// Words a connection was told after taking them, and then did not reach:
+    /// kept again for the next one, in their order and ahead of anything newer.
+    public func oweBack(_ words: [String]) {
+        guard !words.isEmpty, watchers.isEmpty else { return }
+        owedNotices.insert(contentsOf: words, at: 0)
+        while owedNotices.count > Self.owedNoticesKept { owedNotices.remove(at: max(1, owedNotices.count - 1)) }
+    }
+
+    /// Why it ended, once it has, as a look: nothing is attached.
+    public var endedReason: String? { endedBecause }
 
     /// Why it ended, once it has.
     public func ended() async -> String {
@@ -482,6 +630,8 @@ public actor AgentCore {
     private func begin(id: String, text: String) {
         codexRun = nil
         codexThought = ""
+        piRow = nil
+        piText = ""
         var row = AgentProtocol_V1_TranscriptEntry()
         row.id = id
         row.role = .user
@@ -504,6 +654,13 @@ public actor AgentCore {
             write(codex!.turn(text))
             return
         }
+        if var client = pi {
+            // A message sent while a run goes on waits (send), so pi is free
+            // for it; one it takes as its own command says `handled`.
+            write(client.prompt(text))
+            pi = client
+            return
+        }
         guard let input else { return }
         try? input.write(contentsOf: Data((ClaudeLine.userTurn(text) + "\n").utf8))
     }
@@ -523,6 +680,7 @@ public actor AgentCore {
 
     private func take(_ line: String) {
         if codex != nil { return takeCodex(line) }
+        if pi != nil { return takePi(line) }
         for event in ClaudeLine.read(line) {
             switch event {
             case .started(let id, let model):
@@ -754,6 +912,213 @@ public actor AgentCore {
         }
     }
 
+    /// A line of pi's rpc stream, as the same rows and states as Claude's and
+    /// Codex's (PiClient, PiLine).
+    private func takePi(_ line: String) {
+        guard var client = pi else { return }
+        let (events, lines) = client.take(line)
+        pi = client
+        write(lines)
+        for event in events {
+            switch event {
+            case .session(let id):
+                guard id != session else { break }
+                session = id
+                tell(.sessionID(id))
+            case .model(let model):
+                guard !model.isEmpty, model != now.model else { break }
+                now.model = model
+                tell(.state(now))
+            case .contextWindow(let window):
+                guard window > 0, Int64(window) != now.contextLimit else { break }
+                now.contextLimit = Int64(window)
+                tell(.state(now))
+            case .thinkingLevel(let level):
+                // What the model took, which can be less than what was asked.
+                effort = level
+            case .turnBegan:
+                // A run of its own (a follow-up after `agent_end`): busy, as
+                // one asked for is.
+                guard !now.busy, endedBecause == nil else { break }
+                now.busy = true
+                now.activity = ""
+                tell(.state(now))
+            case .responding:
+                moved(thinking: false, responding: true)
+            case .thinking:
+                moved(thinking: true, responding: false)
+            case .text(let delta):
+                // A message's words come as deltas: one row, said as it grows.
+                if piRow == nil {
+                    piMessages += 1
+                    piRow = "pi-\(piTag)-\(piMessages)"
+                    piText = delta
+                } else {
+                    piText += delta
+                }
+                guard let id = piRow else { break }
+                var row = AgentProtocol_V1_TranscriptEntry()
+                row.id = id
+                row.role = .assistant
+                row.messageID = id
+                row.text = piText
+                put(row)
+            case .toolStarted(let id, let name, let label, let input):
+                // The words before it are a row of their own.
+                piRow = nil
+                piText = ""
+                var row = AgentProtocol_V1_TranscriptEntry()
+                row.id = id
+                row.role = .assistant
+                row.messageID = id
+                row.activities = [label]
+                row.toolUse = Self.toolUse(id: id, name: name, input: input)
+                put(row)
+                if name.lowercased() == "read", let file = JSONText.object(input.json)?["path"] as? String {
+                    readFiles[id] = (file as NSString).lastPathComponent
+                }
+                called(id: id, name: name, label: label)
+            case .toolFinished(let id):
+                guard now.tools.contains(where: { $0.id == id }) else { break }
+                finished.insert(id)
+                now.tools.removeAll { $0.id == id }
+                tell(.state(now))
+            case .output(let output):
+                piRow = nil
+                piText = ""
+                result(output)
+            case .messageEnd(let used):
+                piRow = nil
+                piText = ""
+                guard used > 0, now.contextUsed != Int64(used) || now.contextCompacted != 0 else { break }
+                now.contextUsed = Int64(used)
+                now.contextCompacted = 0
+                tell(.state(now))
+            case .spent(let spend):
+                spentSoFar(Self.added(now.hasSpent ? now.spent : AgentProtocol_V1_Usage(), spend))
+            case .compacting:
+                break
+            case .compacted(let before, let after):
+                if let after, after > 0 {
+                    now.contextUsed = Int64(after)
+                    now.contextCompacted = 0
+                } else {
+                    now.contextCompacted = before > 0 ? Int64(before) : now.contextUsed
+                    now.contextUsed = 0
+                }
+                tell(.state(now))
+            case .settled(let aborted):
+                // The turn is over: nothing it was asked waits any longer
+                // (pi resolves a dialog's own timeout itself, and says so by
+                // settling), so every approval still open is withdrawn.
+                self.cancelPiDialogs()
+                piSettled += 1
+                guard now.busy else { break }
+                if aborted { interrupted = true }
+                endTurn(error: nil)
+            case .handled:
+                // pi took the message as a command of its own: no run began,
+                // and waiting for a settle would wait for ever.
+                piSettled += 1
+                log("pi took the message as a command of its own, so no run began")
+                guard now.busy else { break }
+                endTurn(error: nil)
+            case .promptFailed(let failure):
+                // It took no message, so no run began to settle.
+                piSettled += 1
+                guard now.busy else { break }
+                endTurn(error: failure)
+            case .failure(let failure):
+                // The run's own, which a retry can still follow: told, and
+                // its end is the settle's (docs/pi-harness.md §2).
+                log(failure)
+                tell(.failure(failure))
+            case .notice(let words):
+                notice(words)
+            case .approval(let id, let tool, let summary):
+                self.askPi(dialog: id, tool: tool, summary: summary)
+            }
+        }
+    }
+
+    /// `total` and `more` together: pi says each request's usage, and a
+    /// session's spent is their sum.
+    private static func added(_ total: AgentProtocol_V1_Usage, _ more: AgentProtocol_V1_Usage) -> AgentProtocol_V1_Usage {
+        var sum = total
+        sum.input += more.input
+        sum.cached += more.cached
+        sum.output += more.output
+        if more.hasCost { sum.cost = (sum.hasCost ? sum.cost : 0) + more.cost }
+        return sum
+    }
+
+    /// pi's interrupt grace is over: a run it asked to end and pi hasn't
+    /// ended means the harness is ended rather than waited on.
+    private func piGraceExpired(_ settled: Int) {
+        guard pi != nil, endedBecause == nil, now.busy, piSettled == settled else { return }
+        notice("pi didn't end the turn when asked, so its agent was stopped. The conversation is pi's own file; a resumed session goes on from it.")
+        Task { [weak self] in await self?.stop() }
+    }
+
+    /// The gate's approval, asked of the driver through the relay: pi's
+    /// extension waits on a `confirm` dialog while it decides. With no driver
+    /// to ask, the dialog is cancelled, which the gate reads as a no.
+    private func askPi(dialog: String, tool: String, summary: String) {
+        guard approvals != nil, hasDriver else {
+            log("pi asked for \(tool) (\(summary)), and with no driver to ask it was cancelled")
+            return cancelPi(dialog: dialog)
+        }
+        let asked = "pi-" + UUID().uuidString.lowercased()
+        piAsks[dialog] = asked
+        let answer: @Sendable (MCPRelay.Decision) -> Void = { [weak self] decision in
+            Task { await self?.answeredPi(dialog: dialog, decision, asked: asked) }
+        }
+        approvals?.yield(.ask(id: asked, tool: tool, summary: summary, inputJSON: "{}", toolUseID: "", answer: answer))
+    }
+
+    /// The driver's answer to the gate's dialog `dialog`, to pi: once, and
+    /// only while the dialog is still open (as `asked`, when it was asked).
+    private func answeredPi(dialog: String, _ decision: MCPRelay.Decision, asked: String) {
+        guard piAsks[dialog] == asked else { return }
+        piAsks[dialog] = nil
+        guard var client = pi else { return }
+        let allow: Bool
+        switch decision {
+        case .allow: allow = true
+        case .deny: allow = false
+        }
+        write(client.answer(dialog: dialog, allow: allow))
+        pi = client
+    }
+
+    /// A dialog the driver no longer waits on (its deadline passed, or there
+    /// was none): cancelled, and the relay told nothing is answered.
+    private func cancelPi(dialog: String) {
+        withdrawPiAsks(only: dialog)
+        guard var client = pi else { return }
+        write(client.cancel(dialog: dialog))
+        pi = client
+    }
+
+    /// Every dialog the gate has open, cancelled, and every approval of the
+    /// driver's withdrawn: the turn ended, or the harness is ending.
+    private func cancelPiDialogs() {
+        withdrawPiAsks()
+        guard var client = pi else { return }
+        write(client.cancelDialogs())
+        pi = client
+    }
+
+    /// The relay told about the approvals pi waits on, nothing answered:
+    /// all of them, or the one dialog's.
+    private func withdrawPiAsks(only dialog: String? = nil) {
+        let ids = dialog.map { [$0] } ?? Array(piAsks.keys)
+        for id in ids {
+            guard let asked = piAsks.removeValue(forKey: id) else { continue }
+            approvals?.yield(.withdraw(asked))
+        }
+    }
+
     /// Codex's approval, asked of the driver through the relay; declined
     /// when there's none.
     private func ask(rpcID: String, tool: String, summary: String, inputJSON: String, toolUseID: String) {
@@ -873,6 +1238,8 @@ public actor AgentCore {
         readFiles = [:]
         codexRun = nil
         codexThought = ""
+        piRow = nil
+        piText = ""
         // Its end told even when a message waits: the next turn is a turn
         // of its own, which its driver hears begin.
         if !waiting.isEmpty { now.queued = waiting.dropFirst().map(\.text) }
@@ -919,9 +1286,12 @@ public actor AgentCore {
         guard endedBecause == nil else { return }
         let why = status == 0 ? "the harness ended" : "the harness ended with status \(status)"
         endedBecause = why
-        // Codex's approvals wait no longer.
+        // Codex's and pi's approvals wait no longer, and nothing pi was asked
+        // for is answered once its process is gone.
         for id in codexAsks.values { approvals?.yield(.withdraw(id)) }
         codexAsks = [:]
+        withdrawPiAsks()
+        pi?.abandon()
         approvals?.finish()
         now.busy = false
         tell(.state(now))
@@ -1024,6 +1394,24 @@ public actor AgentCore {
 
     private func tell(_ output: WrapperOutput) {
         for continuation in watchers.values { continuation.yield(output) }
+    }
+
+    /// Something the session's user should hear: logged always, told to a
+    /// watcher if one is attached, and kept for the first that attaches if not
+    /// (a driver connects after the core starts, and a job's own prompt is
+    /// handled before it does). Kept for the first attach, not the first
+    /// delivery: a stream attached and dropped unread takes the backlog, and a
+    /// core that has already ended gives one that attaches later none of it.
+    private func notice(_ words: String) {
+        log(words)
+        if watchers.isEmpty {
+            owedNotices.append(words)
+            // The oldest goes: the newest are the ones a driver that attaches
+            // has not heard, and no notice is worth more than the next.
+            if owedNotices.count > Self.owedNoticesKept { owedNotices.remove(at: 0) }
+        } else {
+            tell(.notice(words))
+        }
     }
 
     private func detach(_ key: UUID) {

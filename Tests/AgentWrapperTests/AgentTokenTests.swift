@@ -233,8 +233,9 @@ final class AgentTokenTests: XCTestCase {
 
     func testTheHarnessIsNotGivenTheToken() {
         let environment = HarnessLaunch.environment(from: ["AGENT_TOKEN": "secret", "AGENT_TOKEN_FD": "0", "AGENT_TOKEN_FILE": "/run/t",
-                                                           "AGENT_ID": "u1@http://d", "PATH": "/bin"])
-        XCTAssertEqual(environment, ["AGENT_ID": "u1@http://d", "PATH": "/bin"])
+                                                           "VISOR_APPROVALS": "1", "AGENT_ID": "u1@http://d", "PATH": "/bin"])
+        XCTAssertEqual(environment, ["AGENT_ID": "u1@http://d", "PATH": "/bin"],
+                       "the gate's variable is the launch's to set: an inherited one would turn an auto-mode session's gate on")
     }
 
     func testTheTokenIsUnsetSoNoChildInheritsIt() throws {
