@@ -19,15 +19,17 @@ set -euo pipefail
 me="$(basename "$0")"
 out="${1:?usage: $me <out>}"
 cd "$(dirname "$0")/.."
-swift_version="6.4.0"
+# The static SDK of the Swift here, pinned by swift.org's checksum: 6.4.2
+# (Nimbus' `ci` image) or 6.4.0. An SDK works with its own version alone.
+said="$(swift --version 2>&1 | head -1)"
+here="$(printf '%s\n' "$said" | sed -n 's/.*Swift version \([0-9][0-9.]*\).*/\1/p')"
+case "$here" in
+    6.4 | 6.4.0) swift_version="6.4.0" sdk_sha256="47d2fd89eebfdf9eb4d536b6710414297f755c17926cdebc4742c08982b40a9e" ;;
+    6.4.2) swift_version="6.4.2" sdk_sha256="3786b179936d9cc9e266dd506bd1654176358d7b25288e243359f4d17cc4dc5a" ;;
+    *) echo "$me: no static SDK pinned for this toolchain (6.4.0 or 6.4.2): $said" >&2; exit 1 ;;
+esac
 sdk="swift-${swift_version}-RELEASE_static-linux-0.1.0"
 sdk_url="https://download.swift.org/swift-${swift_version}-release/static-sdk/swift-${swift_version}-RELEASE/${sdk}.artifactbundle.tar.gz"
-sdk_sha256="47d2fd89eebfdf9eb4d536b6710414297f755c17926cdebc4742c08982b40a9e"
-said="$(swift --version 2>&1 | head -1)"
-case "$said" in
-    *"Swift version ${swift_version} "*|*"Swift version ${swift_version%.0} "*) ;;
-    *) echo "$me: the static SDK is Swift ${swift_version}'s; this toolchain is: $said" >&2; exit 1 ;;
-esac
 work="${RUNNER_TEMP:-$(mktemp -d)}"
 sdks="${SWIFT_SDKS:-$work/swift-sdks}"
 mkdir -p "$sdks" "$out"
