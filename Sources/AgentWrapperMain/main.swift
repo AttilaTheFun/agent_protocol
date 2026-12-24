@@ -1,5 +1,5 @@
 // agent-wrapper: one agent under its harness (Claude Code, Codex's app
-// server, or the built-in echo), and, when AGENT_DRIVER_URL is set, its line to that driver. It
+// server, pi's rpc mode, or the built-in echo), and, when AGENT_DRIVER_URL is set, its line to that driver. It
 // reports to its dispatcher (AGENT_DISPATCHER_URL) that the job started,
 // then completed or failed, and ends when the agent does: 0 when it
 // reported, else 1, so its runner releases the job. WrapperOptions has
@@ -78,14 +78,15 @@ if !options.spec.resumeSessionID.isEmpty {
 }
 
 // The agent's MCP server, "visor": its messages relayed to the driver,
-// its permission prompts asked of it (MCPRelay), for Claude and Codex.
+// its permission prompts asked of it (MCPRelay), for Claude, Codex and pi.
 // Codex asks for permission over its app server, not with `approve`, so
 // its server offers no `approve`; its approvals go through the relay all
-// the same (AgentCore).
+// the same (AgentCore), as pi's do: it asks with its extension's `confirm`
+// dialog.
 let isClaude = ["claude", ""].contains(options.spec.harness)
 let relay = MCPRelay(hasDriver: options.driverURL != nil, asksPermission: isClaude && !options.spec.skipPermissions, log: log)
 let mcpServer: MCPSocketServer? = {
-    guard isClaude || options.spec.harness == "codex" else { return nil }
+    guard isClaude || options.spec.harness == "codex" || options.spec.harness == "pi" else { return nil }
     do {
         return try MCPSocketServer(relay: relay)
     } catch {
@@ -94,16 +95,19 @@ let mcpServer: MCPSocketServer? = {
     }
 }()
 
-/// Ended: the MCP socket's folder gone first.
+/// Ended: the MCP socket's folder gone first, and the extension pi's MCP
+/// server comes from.
 func finish(_ status: Int32) -> Never {
     mcpServer?.close()
+    HarnessLaunch.removePiExtension()
     exit(status)
 }
 
 let core: AgentCore
 do {
     let mcp = mcpServer.map { HarnessLaunch.MCP(command: HarnessLaunch.ownPath(), socket: $0.path) }
-    let launch = try HarnessLaunch.for(options.spec, claudeProgram: options.claudeProgram, codexProgram: options.codexProgram, mcp: mcp)
+    let launch = try HarnessLaunch.for(options.spec, claudeProgram: options.claudeProgram, codexProgram: options.codexProgram,
+                                      piProgram: options.piProgram, mcp: mcp)
     core = AgentCore(agent: options.agent, spec: options.spec, launch: launch, approvals: relay, log: log)
     try await core.start()
 } catch {

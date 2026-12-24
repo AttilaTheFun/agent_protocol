@@ -79,6 +79,26 @@ public enum AccountUsage {
         "ChatGPT " + type.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
+    // MARK: pi
+
+    /// What one of pi's requests spent, from its assistant message's `usage`:
+    /// the input the model was sent (the cache's reads and writes counted as
+    /// sent, as Claude's are), its share read from the cache, the output, and
+    /// what pi priced the request at (`cost.total`). Nil when the usage has no
+    /// split of input and output (there is nothing to add it up from; the
+    /// context's reading is `PiLine`'s `messageEnd`).
+    static func piSpent(_ usage: [String: Any]) -> AgentProtocol_V1_Usage? {
+        guard usage["input"] != nil || usage["output"] != nil else { return nil }
+        let read = Int64(usage["cacheRead"] as? Int ?? 0)
+        let written = Int64(usage["cacheWrite"] as? Int ?? 0)
+        var spent = AgentProtocol_V1_Usage()
+        spent.input = Int64(usage["input"] as? Int ?? 0) + read + written
+        spent.cached = read
+        spent.output = Int64(usage["output"] as? Int ?? 0)
+        if let cost = usage["cost"] as? [String: Any], let total = cost["total"] as? Double { spent.cost = total }
+        return spent
+    }
+
     /// A thread's total (`thread/tokenUsage/updated`'s `total`).
     static func codexSpent(_ total: [String: Any]) -> AgentProtocol_V1_Usage {
         var usage = AgentProtocol_V1_Usage()

@@ -39,16 +39,6 @@ final class PartialMessageTests: XCTestCase {
         #"{"type":"result","subtype":"success","is_error":false,"result":"Two files.","session_id":"replay-session","uuid":"u24"}"#,
     ]
 
-    /// A state in a few words: "idle", "busy", "thinking", "responding",
-    /// "tool Bash: ls".
-    static func said(_ state: AgentProtocol_V1_EphemeralState) -> String {
-        guard state.busy else { return "idle" }
-        if let tool = state.tools.last { return "tool " + tool.label }
-        if state.thinking { return "thinking" }
-        if state.responding { return "responding" }
-        return "busy"
-    }
-
     /// `lines` replayed as one turn: the states told from its start, each
     /// change once (a state told again unchanged left out), and the rows
     /// it ended with.
@@ -74,7 +64,7 @@ final class PartialMessageTests: XCTestCase {
                 // before, may come first.
                 guard case .state(let state) = output, began || state.busy else { continue }
                 began = true
-                let words = Self.said(state)
+                let words = Said.said(state)
                 if words != said.last { said.append(words) }
                 if !state.busy { break }
             }

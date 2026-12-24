@@ -92,7 +92,7 @@ final class CodexHarnessTests: XCTestCase {
             for await output in run.watching {
                 guard case .state(let state) = output, began || state.busy else { continue }
                 began = true
-                let words = PartialMessageTests.said(state)
+                let words = Said.said(state)
                 if words != said.last { said.append(words) }
                 if !state.busy { break }
             }

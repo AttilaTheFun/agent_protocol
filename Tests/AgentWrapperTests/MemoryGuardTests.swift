@@ -97,7 +97,11 @@ final class MemoryGuardTests: XCTestCase {
         let (notices, heaviest) = await watch.value
         timeout.cancel()
         XCTAssertEqual(notices.count, 1, "\(notices)")
-        XCTAssertTrue(notices.first?.hasPrefix("Visor stopped python") == true, "the command, not the agent: \(notices)")
+        // The command, not the agent. Compared case-insensitively because the
+        // name is the platform's: macOS reports the interpreter as `Python`
+        // (its pbi_name), Linux as `python3` (comm in /proc); both are right.
+        XCTAssertTrue(notices.first?.lowercased().hasPrefix("visor stopped python") == true,
+                      "the command, not the agent: \(notices)")
         XCTAssertGreaterThan(heaviest, 120 * Self.mb, "the total told as it grew")
         let rows = await core.entries.map(\.text)
         // Asked to stop (SIGTERM), or made to five seconds later (SIGKILL)

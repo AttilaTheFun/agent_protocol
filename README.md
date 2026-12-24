@@ -15,8 +15,8 @@ Shireworks are standalone apps; this is how they interact.
     across harnesses, over gRPC, outbound from the agent. Visor's server
     implements it.
   - **AgentWrapper**: the wrapper itself, for the runner that started it.
-- **`agent-wrapper`**: normalizes Claude, Codex and the other harnesses into
-  one interface, and keeps what isn't in their logs (thinking, subagents,
+- **`agent-wrapper`**: normalizes Claude, Codex, pi and the other harnesses
+  into one interface, and keeps what isn't in their logs (thinking, subagents,
   tool calls under way) and the queued messages. The driver is optional:
   without one, a job runs headless.
 - **`agent-network`**: a container's only network (docs/retiring-multipass.md,
@@ -146,10 +146,10 @@ AGENT_DRIVER_URL=http://127.0.0.1:7434 agent-wrapper --agent <uuid> --dispatcher
 ```
 
 It runs the harness (Claude Code in print mode, stream JSON both ways; or
-Codex's app server with `--harness codex`), sends its first prompt, and
+Codex's app server with `--harness codex`; pi's rpc mode with `--harness pi`), sends its first prompt, and
 takes later messages from its driver. It ends when the agent does.
-`AGENT_WRAPPER_CLAUDE` stands in for `claude` and `AGENT_WRAPPER_CODEX` for
-`codex`, as the tests' stand-ins do. `agent-wrapper --version` says its
+`AGENT_WRAPPER_CLAUDE` stands in for `claude`, `AGENT_WRAPPER_CODEX` for
+`codex` and `AGENT_WRAPPER_PI` for `pi`, as the tests' stand-ins do. `agent-wrapper --version` says its
 version (its release's), which its hello carries too (`WrapperHello.version`);
 a release is proposed only when `WrapperVersion.current` is its version.
 
@@ -193,6 +193,29 @@ speaking JSON-RPC a line on stdio:
 - Not yet for Codex: moving its conversation between computers
   (`Conversation`, `ReturnConversation` are Claude's), and anything the
   protocol has no field for (rate limits, the goal, notices).
+
+**pi** runs as `pi --mode rpc`, one process per session, JSONL both ways on
+stdio (docs/pi-harness.md):
+- `--session-id <id>` opens or creates the session, so a new session and a
+  resumed one share a launch line. A fork of the whole session is `--fork <id>
+  --session-id <new id>`; a fork from a point is refused at launch. The model
+  is `--model <provider/id>` and the effort `--thinking <level>`; both change
+  live.
+- A message is a `prompt`, and a turn ends at `agent_settled`, not `agent_end`.
+  An interrupt cancels open dialogs, then sends `abort`; a run still going 20 s
+  later ends the harness, and the session resumes from pi's own file.
+- Its rows are Claude-shaped, built from pi's rpc events.
+- `/compact` is pi's own command; `/goal` and `/review` are Codex's and get a
+  notice saying pi has no counterpart.
+- Its MCP server is the same `agent-wrapper mcp`, registered as a stdio server
+  by a one-file extension the wrapper writes and passes with `-e`. The user's
+  pi configuration is never written.
+- pi has no permission prompts, so that extension is the gate: every tool that
+  isn't a read-only builtin (`read`, `ls`, `grep`, `find`) asks the driver
+  through a `confirm` dialog, and a refused call is blocked. With
+  `skipPermissions` the extension loads with no gate.
+- Not yet: a side question (answered with why) and moving a conversation
+  between computers.
 
 **A session moved to a runner** comes as a job with `resume_session_id` and
 `sources`. Before the harness starts, the wrapper:
