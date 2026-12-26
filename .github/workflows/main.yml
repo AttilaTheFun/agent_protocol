@@ -1,6 +1,6 @@
 # agent_protocol's post-merge job: each commit on main, what `pr` checks (pr.yml).
 # One pre-merge, one post-merge and one release job per repository, each on Nimbus' one CI image (`[self-hosted, ci]`,
-# whose tools tools/ci/job_tools.sh checks); none on GitHub's runners. The tests run in the release job; these two build.
+# whose tools tools/ci/job_tools.sh checks); none on GitHub's runners. Each runs the wrapper's tests.
 name: main
 on:
   push:
@@ -37,3 +37,11 @@ jobs:
         run: |
           swift --version
           swift build --build-tests
+      # As the release job runs them: without the capabilities that read any
+      # process's /proc, so TokenHandoverTests skips nothing. About 35 s.
+      - name: The wrapper's tests
+        run: |
+          caps=-sys_ptrace,-sys_admin,-perfmon
+          setpriv --ambient-caps "$caps" --inh-caps "$caps" --bounding-set "$caps" \
+            swift test --skip-build --filter '^AgentWrapperTests\.' 2>&1 | tee "$RUNNER_TEMP/wrapper.log"
+          ! grep -q "Test skipped" "$RUNNER_TEMP/wrapper.log" || { echo "::error::tests were skipped"; exit 1; }
