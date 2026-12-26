@@ -1,0 +1,45 @@
+# agent_protocol's pre-merge job, the required check: the protos' Swift matches the protos, and the package and its
+# tests build.
+# One pre-merge, one post-merge and one release job per repository, each on Nimbus' one CI image (`[self-hosted, ci]`,
+# whose tools tools/ci/job_tools.sh checks); none on GitHub's runners. The tests run in the release job; these two build.
+# A fork's pull request runs nothing: it reaches no Nimbus runner. Its skipped check counts as passed, so nobody merges a
+# fork's pull request directly: a maintainer reads it and pushes it to a branch here, which runs `pr`.
+name: pr
+on:
+  pull_request:
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  pr:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - name: protoc
+        run: |
+          # protoc 36.2's zips, pinned by SHA-256 (protobuf publishes no
+          # checksums: these are the zips as downloaded on 12 Nov 2026).
+          version=36.2
+          case "$(uname -m)" in
+              aarch64|arm64) arch=aarch_64 sha256=8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a ;;
+              *) arch=x86_64 sha256=121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-linux-$arch.zip"
+          echo "$sha256  $RUNNER_TEMP/protoc.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/protoc" && python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$RUNNER_TEMP/protoc.zip" "$RUNNER_TEMP/protoc"
+          chmod +x "$RUNNER_TEMP/protoc/bin/protoc"
+      - name: The protos' Swift matches the protos
+        run: PROTOC="$RUNNER_TEMP/protoc/bin/protoc" tools/generate.sh --check
+      - name: The package and its tests
+        run: |
+          swift --version
+          swift build --build-tests

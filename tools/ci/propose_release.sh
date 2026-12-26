@@ -1,6 +1,6 @@
 #!/bin/bash
 # A release's proposal (docs/CI_POLICY.md in AttilaTheFun/reviews), made by
-# CI's propose job once the commit's verify and pins passed in the same run:
+# CI's release job once the commit's tests and static build passed in it:
 # a draft release, tag v<version> on the commit (named, not made: a draft's
 # tag is made only when Logan presses Release in Reviews), not marked
 # pre-release (a library has releases alone), its notes naming the run that
@@ -11,8 +11,8 @@
 #
 #   tools/ci/propose_release.sh <version> [<proof> [<assets>]]
 #
-# <version>: MAJOR.MINOR.PATCH, newer than every v* tag. <proof>: the run's
-# `proof` artifact as downloaded (proof.json and its files, format 2), put on
+# <version>: MAJOR.MINOR.PATCH, newer than every v* tag. <proof>: the job's
+# proof (proof.json and its files, format 2), put on
 # the draft as proof.zip, so the release keeps it and Reviews compares the next
 # release's with it (AttilaTheFun/reviews' docs/PROOF_FORMAT.md). <assets>: a
 # folder whose every file goes on the draft as well (the static
@@ -80,7 +80,7 @@ print(json.dumps([r for p in sys.argv[1:] for r in json.load(open(p))]))' "$work
 {
     echo "Release proposed: $version, of ${GITHUB_SHA:0:7}."
     echo
-    echo "Verified by $run (its tests, and the proof as its \`proof\` artifact)."
+    echo "Verified by $run: its tests, in proof.zip."
     if [ -n "$assets" ] && [ -f "$assets/SHA256SUMS" ]; then
         echo
         echo "The static agent-wrapper, for an image or a runner to fetch by version and check:"
@@ -154,8 +154,8 @@ print(next((str(a["id"]) for a in json.load(open(sys.argv[1])) if a["name"] == "
     github -X POST -H 'Content-Type: application/zip' --data-binary @"$work/proof.zip" \
         "$uploads/releases/$made/assets?name=proof.zip" > /dev/null
     echo "proof.zip attached to the draft of $tag ($(wc -c < "$work/proof.zip" | tr -d ' ') bytes)"
-    # Its comparison with the prior release's (proof-diff.json, which verify
-    # made), beside it; one there already is replaced.
+    # Its comparison with the prior release's (proof-diff.json, which the
+    # job made), beside it; one there already is replaced.
     if [ -f "$proof/proof-diff.json" ]; then
         old="$(python3 -I -c 'import json, sys
 print(next((str(a["id"]) for a in json.load(open(sys.argv[1])) if a["name"] == "proof-diff.json"), ""))' "$work/assets.json")"

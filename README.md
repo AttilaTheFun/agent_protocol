@@ -66,17 +66,18 @@ tools/generate.sh              # the protos' Swift, after changing a proto (need
 tools/build_static.sh out      # agent-wrapper as one static file per Linux architecture (Swift 6.4.2 or 6.4.0)
 ```
 
-CI runs on Nimbus' self-hosted runners alone (`ci`): single-use containers
-of juicebox's CI image, the one every repository uses, which has Swift
-6.4.2. A fork's pull request reaches no runner,
-so it is built once a branch of this repository carries it.
+CI is three jobs, each on Nimbus' self-hosted runners (`ci`): single-use
+containers of the one CI image every repository uses, which has Swift 6.4.2.
+`pr` (the required check) and `main` build the package and its tests. A
+fork's pull request reaches no runner, so it is built once a branch of this
+repository carries it.
 
-Releases go through Reviews, as Logan's other repositories' do. CI's `run:
-release` (by hand, on main, with `version`) runs verify, the tests and their
-proof, and the static build. Then it proposes a draft release, `v<version>`,
-with `proof.zip`, `proof-diff.json`, `agent-wrapper-linux-arm64` and `-amd64`,
-and `SHA256SUMS`. Logan's Release in Reviews publishes it, which makes the
-tag. Depend on a release by version:
+`release` runs by hand, with `version`: the tests and their proof, and the
+static build. On main it then proposes a draft release, `v<version>`, with
+`proof.zip`, `proof-diff.json`, `agent-wrapper-linux-arm64` and `-amd64`, and
+`SHA256SUMS`; from another branch it's a trial that drafts nothing. Release
+in Shireworks publishes the draft, which makes the tag; no job runs then.
+Depend on a release by version:
 `.package(url: "https://github.com/AttilaTheFun/agent_protocol.git", from: "0.1.0")`.
 
 `tools/build_static.sh` builds with Swift's static Linux SDK (musl), so
