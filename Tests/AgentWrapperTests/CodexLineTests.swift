@@ -79,6 +79,28 @@ final class CodexLineTests: XCTestCase {
         XCTAssertNil(CodexCommand("goal"))
     }
 
+    /// "ori-claude" and "ori-codex": the same program with the same
+    /// arguments, started by Ori, which finds it first on PATH.
+    func testTheLaunchThroughOri() throws {
+        for (harness, name) in [("ori-claude", "claude"), ("ori-codex", "codex")] {
+            var spec = AgentProtocol_V1_AgentSpec()
+            spec.harness = name
+            spec.model = "anthropic/claude-x"
+            let plain = try HarnessLaunch.for(spec, claudeProgram: "/opt/a/claude", codexProgram: "/opt/a/codex")
+            spec.harness = harness
+            let through = try HarnessLaunch.for(spec, claudeProgram: "/opt/a/claude", codexProgram: "/opt/a/codex", oriProgram: "/opt/b/ori")
+            XCTAssertEqual(through.executable, "/opt/b/ori")
+            XCTAssertEqual(through.arguments, [name, "--"] + plain.arguments)
+            XCTAssertEqual(through.codex, plain.codex)
+            XCTAssertEqual(through.environment["PATH"]?.hasPrefix("/opt/a:"), true)
+            XCTAssertEqual(["ORI_TELEMETRY", "ORI_DISABLE_UPDATES", "ORI_NO_UPDATE_CHECK"].map { through.environment[$0] }, ["0", "1", "1"])
+            XCTAssertEqual(HarnessLaunch.family(of: harness).name, name)
+            XCTAssertThrowsError(try HarnessLaunch.throughOri(plain, as: name, path: "/nowhere")) {
+                XCTAssertEqual($0 as? HarnessLaunch.Problem, .notFound("ori"))
+            }
+        }
+    }
+
     /// Started as Visor starts it: `app-server`, its questions on, and the
     /// MCP server "visor" when there is one; full access only acting in a
     /// container.

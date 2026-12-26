@@ -194,15 +194,52 @@ public struct HarnessLaunch: Sendable, Equatable {
         "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
+    /// Whose harness `harness` is, and whether Ori starts it: "claude" (or
+    /// none named) and "codex" as they are, "ori-claude" and "ori-codex"
+    /// through OpenRouter's Ori, which starts the same program with
+    /// OpenRouter as its provider. What the wrapper does for Claude or for
+    /// Codex (their lines, their conversations' folders) goes by `family`.
+    public static func family(of harness: String) -> (name: String, throughOri: Bool) {
+        switch harness {
+        case "": ("claude", false)
+        case "ori-claude": ("claude", true)
+        case "ori-codex": ("codex", true)
+        default: (harness, false)
+        }
+    }
+
+    /// `launch` (Claude's or Codex's) started by Ori instead: `ori claude --
+    /// <its arguments>`. Ori finds the program on PATH, so the folder of the
+    /// one `launch` found goes first there, and becomes it (no process
+    /// between). It sends no telemetry, and neither updates itself nor looks
+    /// for an update: which Ori runs is the computer's or the image's to
+    /// say. Its key and its address for OpenRouter are the environment's.
+    static func throughOri(_ launch: HarnessLaunch, as name: String, program: String? = nil,
+                           path: String? = ProcessInfo.processInfo.environment["PATH"]) throws(Problem) -> HarnessLaunch {
+        guard let ori = program ?? locate("ori", path: path) else { throw .notFound("ori") }
+        var through = launch
+        through.executable = ori
+        through.arguments = [name, "--"] + launch.arguments
+        let folder = URL(fileURLWithPath: launch.executable).deletingLastPathComponent().path
+        through.environment["PATH"] = folder + ":" + (path ?? defaultPath)
+        through.environment["ORI_TELEMETRY"] = "0"
+        through.environment["ORI_DISABLE_UPDATES"] = "1"
+        through.environment["ORI_NO_UPDATE_CHECK"] = "1"
+        return through
+    }
+
     /// The launch for `spec`'s harness ("claude" when it names none).
     public static func `for`(_ spec: AgentProtocol_V1_AgentSpec, claudeProgram: String? = nil, codexProgram: String? = nil,
-                             mcp: MCP? = nil) throws(Problem) -> HarnessLaunch {
-        switch spec.harness {
-        case "claude", "": try claude(spec, program: claudeProgram, mcp: mcp)
-        case "codex": try codex(spec, program: codexProgram, mcp: mcp)
-        case "echo": .echo
+                             oriProgram: String? = nil, mcp: MCP? = nil) throws(Problem) -> HarnessLaunch {
+        let (name, throughOri) = family(of: spec.harness)
+        let launch: HarnessLaunch
+        switch name {
+        case "claude": launch = try claude(spec, program: claudeProgram, mcp: mcp)
+        case "codex": launch = try codex(spec, program: codexProgram, mcp: mcp)
+        case "echo": launch = .echo
         default: throw .unsupported(spec.harness)
         }
+        return throughOri ? try Self.throughOri(launch, as: name, program: oriProgram) : launch
     }
 
     /// The harness's environment: the wrapper's, without the handover of
@@ -219,9 +256,12 @@ public struct HarnessLaunch: Sendable, Equatable {
         return Bundle.main.executablePath ?? CommandLine.arguments[0]
     }
 
+    /// Where programs are looked for when nothing says.
+    private static let defaultPath = "/usr/local/bin:/usr/bin:/bin"
+
     /// Where `name` is on `path`, if anywhere.
     static func locate(_ name: String, path: String?) -> String? {
-        for folder in (path ?? "/usr/local/bin:/usr/bin:/bin").split(separator: ":") {
+        for folder in (path ?? defaultPath).split(separator: ":") {
             let candidate = "\(folder)/\(name)"
             if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
         }

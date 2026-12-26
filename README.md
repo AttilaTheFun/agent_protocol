@@ -154,6 +154,15 @@ takes later messages from its driver. It ends when the agent does.
 version (its release's), which its hello carries too (`WrapperHello.version`);
 a release is proposed only when `WrapperVersion.current` is its version.
 
+**Through Ori**, OpenRouter's harness: `--harness ori-claude` and
+`--harness ori-codex` start the same program with the same arguments as
+`ori claude -- …` and `ori codex -- …`, so it bills OpenRouter and has its
+models. Both programs have to be on PATH (`AGENT_WRAPPER_ORI` stands in for
+`ori`). Its key is Ori's own sign-in or `OPENROUTER_API_KEY`, and
+`ORI_OPENROUTER_BASE_URL` its address for OpenRouter, both from the
+wrapper's environment. The wrapper turns off its telemetry and its updates.
+Conversations are in the program's own folder, as without Ori.
+
 **Codex** runs as Visor's server ran it (CodexAppServerProcess):
 `codex app-server -c features.default_mode_request_user_input=true -c
 suppress_unstable_features_warning=true`, plus the MCP server "visor" as
