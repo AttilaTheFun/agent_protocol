@@ -127,7 +127,9 @@ final class CodexHarnessTests: XCTestCase {
         XCTAssertEqual(session, "01a22a57-ed69-7960-ab41-03c605280d5b", "the thread's id")
 
         // Started as Visor starts it: initialize, then the thread, then the
-        // turn with its words, model and effort.
+        // turn with its words, model and effort. The account's reads follow
+        // the turn's start, so the turn can end before Codex has read them.
+        try await Self.until { (try? run.sent("account/rateLimits/read").isEmpty) == false }
         let methods = try run.sent().compactMap { $0["method"] as? String }
         XCTAssertEqual(Array(methods.filter { !$0.hasPrefix("account/") }.prefix(4)), ["initialize", "initialized", "thread/start", "turn/start"])
         XCTAssertEqual(methods.filter { $0.hasPrefix("account/") }, ["account/read", "account/rateLimits/read"], "the account's reads, once the thread is there")
