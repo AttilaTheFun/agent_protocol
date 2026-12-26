@@ -140,7 +140,7 @@ public enum ConversationReturn {
                             sessionID: String, token: AgentToken = AgentToken(), from folder: URL,
                             deadline: Duration = Self.deadline) async throws -> AgentProtocol_V1_ReturnedConversationAck {
         guard let address = DriverAddress(driverURL) else { throw Problem.badDriver(driverURL) }
-        let harness = harness.isEmpty ? "claude" : harness
+        let harness = HarnessLaunch.family(of: harness).name
         let header = AgentProtocol_V1_ReturnedConversationHeader.with {
             $0.agent = agent
             $0.harness = harness

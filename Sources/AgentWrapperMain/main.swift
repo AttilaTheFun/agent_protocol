@@ -52,6 +52,9 @@ let reports = options.dispatcherURL.flatMap {
     DispatcherReports(url: $0, agent: options.agent, runner: options.runner ?? ProcessInfo.processInfo.hostName, token: token)
 }
 
+// Claude or Codex, started by Ori or not.
+let harness = HarnessLaunch.family(of: options.spec.harness).name
+
 // A session moved here: its conversation and its repositories first (a
 // conversation only for Claude: Codex's isn't moved yet, so it resumes the
 // thread its own folder has).
@@ -60,10 +63,10 @@ if !options.spec.resumeSessionID.isEmpty {
         if !options.spec.workingDirectory.isEmpty {
             try FileManager.default.createDirectory(atPath: options.spec.workingDirectory, withIntermediateDirectories: true)
         }
-        if let url = options.driverURL, ["claude", ""].contains(options.spec.harness) {
+        if let url = options.driverURL, harness == "claude" {
             let written = try await ResumePreparation.fetchConversation(
                 driverURL: url, agent: options.agent, workingDirectory: options.spec.workingDirectory,
-                harness: options.spec.harness, token: token, into: ResumePreparation.claudeFolder())
+                harness: harness, token: token, into: ResumePreparation.claudeFolder())
             log("resuming \(options.spec.resumeSessionID): \(written) of its conversation's files written")
         }
         if let directory = options.sourcesDirectory, !options.sources.isEmpty {
@@ -82,10 +85,10 @@ if !options.spec.resumeSessionID.isEmpty {
 // Codex asks for permission over its app server, not with `approve`, so
 // its server offers no `approve`; its approvals go through the relay all
 // the same (AgentCore).
-let isClaude = ["claude", ""].contains(options.spec.harness)
+let isClaude = harness == "claude"
 let relay = MCPRelay(hasDriver: options.driverURL != nil, asksPermission: isClaude && !options.spec.skipPermissions, log: log)
 let mcpServer: MCPSocketServer? = {
-    guard isClaude || options.spec.harness == "codex" else { return nil }
+    guard isClaude || harness == "codex" else { return nil }
     do {
         return try MCPSocketServer(relay: relay)
     } catch {
@@ -103,7 +106,8 @@ func finish(_ status: Int32) -> Never {
 let core: AgentCore
 do {
     let mcp = mcpServer.map { HarnessLaunch.MCP(command: HarnessLaunch.ownPath(), socket: $0.path) }
-    let launch = try HarnessLaunch.for(options.spec, claudeProgram: options.claudeProgram, codexProgram: options.codexProgram, mcp: mcp)
+    let launch = try HarnessLaunch.for(options.spec, claudeProgram: options.claudeProgram, codexProgram: options.codexProgram,
+                                       oriProgram: options.oriProgram, mcp: mcp)
     core = AgentCore(agent: options.agent, spec: options.spec, launch: launch, approvals: relay, log: log)
     try await core.start()
 } catch {
