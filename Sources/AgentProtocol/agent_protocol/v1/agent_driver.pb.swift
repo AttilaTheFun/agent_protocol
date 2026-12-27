@@ -374,6 +374,15 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     set {message = .notice(newValue)}
   }
 
+  /// A DriverMessage.model the harness didn't take: it runs on as it was.
+  public var modelRefused: AgentProtocol_V1_ModelRefused {
+    get {
+      if case .modelRefused(let v)? = message {return v}
+      return AgentProtocol_V1_ModelRefused()
+    }
+    set {message = .modelRefused(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Message: Equatable, Sendable {
@@ -409,6 +418,8 @@ public nonisolated struct AgentProtocol_V1_WrapperMessage: Sendable {
     /// Something for the session's user that isn't a row: what the memory
     /// guard stopped, and why.
     case notice(String)
+    /// A DriverMessage.model the harness didn't take: it runs on as it was.
+    case modelRefused(AgentProtocol_V1_ModelRefused)
 
   }
 
@@ -790,6 +801,21 @@ public nonisolated struct AgentProtocol_V1_ModelChange: Sendable {
   public init() {}
 }
 
+/// The model asked for that wasn't taken, and why, in the harness's words.
+public nonisolated struct AgentProtocol_V1_ModelRefused: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var model: String = String()
+
+  public var reason: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct AgentProtocol_V1_Empty: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1153,7 +1179,7 @@ nonisolated extension AgentProtocol_V1_WrapperHello: SwiftProtobuf.Message, Swif
 
 nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WrapperMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0\u{1}failure\0\u{3}side_answer\0\u{1}notice\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}entries\0\u{1}state\0\u{1}approval\0\u{1}ended\0\u{3}session_id\0\u{1}mcp\0\u{3}approval_withdrawn\0\u{1}image\0\u{1}failure\0\u{3}side_answer\0\u{1}notice\0\u{3}model_refused\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1292,6 +1318,19 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
           self.message = .notice(v)
         }
       }()
+      case 13: try {
+        var v: AgentProtocol_V1_ModelRefused?
+        var hadOneofValue = false
+        if let current = self.message {
+          hadOneofValue = true
+          if case .modelRefused(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.message = .modelRefused(v)
+        }
+      }()
       default: break
       }
     }
@@ -1350,6 +1389,10 @@ nonisolated extension AgentProtocol_V1_WrapperMessage: SwiftProtobuf.Message, Sw
     case .notice?: try {
       guard case .notice(let v)? = self.message else { preconditionFailure() }
       try visitor.visitSingularStringField(value: v, fieldNumber: 12)
+    }()
+    case .modelRefused?: try {
+      guard case .modelRefused(let v)? = self.message else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
     }()
     case nil: break
     }
@@ -1982,6 +2025,41 @@ nonisolated extension AgentProtocol_V1_ModelChange: SwiftProtobuf.Message, Swift
   public static func ==(lhs: AgentProtocol_V1_ModelChange, rhs: AgentProtocol_V1_ModelChange) -> Bool {
     if lhs.model != rhs.model {return false}
     if lhs.effort != rhs.effort {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension AgentProtocol_V1_ModelRefused: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ModelRefused"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}model\0\u{1}reason\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.model) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.reason) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.model.isEmpty {
+      try visitor.visitSingularStringField(value: self.model, fieldNumber: 1)
+    }
+    if !self.reason.isEmpty {
+      try visitor.visitSingularStringField(value: self.reason, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: AgentProtocol_V1_ModelRefused, rhs: AgentProtocol_V1_ModelRefused) -> Bool {
+    if lhs.model != rhs.model {return false}
+    if lhs.reason != rhs.reason {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
