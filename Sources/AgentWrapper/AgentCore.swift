@@ -350,8 +350,10 @@ public actor AgentCore {
     /// The model (and effort) for the turns from now, the conversation
     /// carried on in the harness that runs (DriverMessage.model), never a
     /// restart: Claude is sent a `set_model` control request (ClaudeLine.setModel)
-    /// and its model is told once it has answered; Codex takes both on its
-    /// next `turn/start`, told at once. Claude's effort is a launch option
+    /// and its model is told once it has answered, or that it was refused and
+    /// why (WrapperOutput.modelRefused); Codex takes both on its next
+    /// `turn/start`, told at once. Claude is sent the model even when it is the
+    /// one last told: another change may still be on its way to it. Claude's effort is a launch option
     /// (`--effort`) it can't change while it runs: only its spec is kept,
     /// for a later launch. An empty model or effort leaves it as it is.
     /// Whether anything was changed.
@@ -375,8 +377,9 @@ public actor AgentCore {
             log("Codex's model \(client.settings.model.isEmpty ? "as it was" : client.settings.model), effort \(client.settings.effort.isEmpty ? "as it was" : client.settings.effort), from its next turn")
             return changed
         }
-        guard !model.isEmpty, model != now.model else { return changed }
+        guard !model.isEmpty else { return changed }
         if echoing {
+            guard model != now.model else { return changed }
             now.model = model
             tell(.state(now))
             return true
@@ -389,6 +392,7 @@ public actor AgentCore {
         } catch {
             modelChanges[id] = nil
             log("the model change couldn't be sent: \(error)")
+            tell(.modelRefused(model, reason: "It couldn't be sent to Claude."))
             return changed
         }
         return true
@@ -631,6 +635,7 @@ public actor AgentCore {
                 if let model = modelChanges.removeValue(forKey: id) {
                     if let error {
                         log("Claude didn't take the model \(model): \(error)")
+                        tell(.modelRefused(model, reason: error))
                     } else if now.model != model {
                         log("Claude's model is \(model) from now")
                         now.model = model

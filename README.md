@@ -488,9 +488,14 @@ session works in there; refusing any place outside those three, as Visor
 refuses them coming down). Answer with how many files it took. The agent's
 `ended` follows on `Connect`.
 
-Not yet: model changes, and the AgentWrapper
-service. Its harnesses come from Visor's agent code (visor_agent):
-Claude's, and Codex's (CodexAppServerProcess, CodexOutput).
+**What a driver does to change the model**: send `model` (to a wrapper whose
+hello said protocol 3 or more). The model it runs on is in the next `state`;
+one the harness refuses comes back as `model_refused`, with its reason, and
+the harness runs on as it was.
+
+Not yet: the AgentWrapper service. Its harnesses come from Visor's agent
+code (visor_agent): Claude's, and Codex's (CodexAppServerProcess,
+CodexOutput).
 
 ## Licence
 

@@ -1,7 +1,7 @@
 // A model change taken live (DriverMessage.model, AgentCore.changeModel):
 // Claude is sent a `set_model` control request and its model is told once
 // it has answered, the same harness carrying on (no restart); one it
-// refuses changes nothing. Codex takes the model and effort on its next
+// refuses changes nothing, and is told with why. Codex takes the model and effort on its next
 // `turn/start`. Claude's effort is kept for a later launch only.
 
 import AgentProtocol
@@ -94,21 +94,38 @@ final class ModelChangeTests: XCTestCase {
         let change = try XCTUnwrap(lines.first { $0["type"] as? String == "control_request" })
         XCTAssertEqual(change["request"] as? [String: String], ["subtype": "set_model", "model": "claude-second"])
 
-        // One Claude refuses: nothing changes.
+        // The one it has, asked for again: sent again.
+        let again = await core.changeModel("claude-second", effort: "")
+        XCTAssertTrue(again)
+
+        // One Claude refuses: nothing changes, and it is told with why.
+        let changes = await core.attach().changes
         await core.changeModel("bad-model", effort: "")
-        try await Task.sleep(for: .milliseconds(300))
+        let refused = await withTaskGroup(of: WrapperOutput?.self) { group in
+            group.addTask {
+                for await change in changes { if case .modelRefused = change { return change } }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(10))
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
+        }
+        XCTAssertEqual(refused, .modelRefused("bad-model", reason: "no such model"))
         let still = await core.state.model
         XCTAssertEqual(still, "claude-second")
         let third = try await reply(core, "m3", "three")
         XCTAssertTrue(third.hasPrefix("claude-second"), third)
 
         // Its effort is a launch option: kept for a later launch, nothing sent.
-        let before = lines.count
+        let before = try String(contentsOf: record, encoding: .utf8).split(separator: "\n").count
         await core.changeModel("", effort: "low")
         let effort = await core.effort
         XCTAssertEqual(effort, "low")
         let after = try String(contentsOf: record, encoding: .utf8).split(separator: "\n").count
-        XCTAssertEqual(after, before + 2, "only the bad model's request and the third turn since: nothing for the effort")
+        XCTAssertEqual(after, before, "nothing sent for the effort")
         await core.stop(grace: .milliseconds(200))
     }
 }
