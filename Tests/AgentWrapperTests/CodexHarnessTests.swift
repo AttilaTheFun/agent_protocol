@@ -321,6 +321,7 @@ final class CodexHarnessTests: XCTestCase {
         _ = await states(of: run)
         let resume = try XCTUnwrap(run.sent("thread/resume").first?["params"] as? [String: Any])
         XCTAssertEqual(resume["threadId"] as? String, "thread-before")
+        XCTAssertEqual(resume["excludeTurns"] as? Bool, true, "a long thread's turns would hold up all that comes after")
         XCTAssertTrue(try run.sent("thread/start").isEmpty)
         XCTAssertEqual((try run.sent("turn/start").first?["params"] as? [String: Any])?["threadId"] as? String, "thread-before")
         await run.core.stop(grace: .milliseconds(200))

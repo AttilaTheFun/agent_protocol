@@ -5,7 +5,10 @@ import Synchronization
 /// waits for the rest. With a limit, a line longer than it is never kept
 /// whole: what came of it is dropped as it comes, the rest of it up to its
 /// newline is discarded, and it is given back as `.tooLong`, with its size
-/// and its last few bytes (where a JSON-RPC message may name its id).
+/// and its last few bytes (where a JSON-RPC message may name its id). Each
+/// byte is looked at once, however many pieces a line comes in: a line of
+/// hundreds of megabytes (a long thread's whole history, in one answer of
+/// Codex's) takes time by its length, not by its square.
 final class LineSplitter: Sendable {
     enum Piece: Equatable, Sendable {
         case line(String)
@@ -21,10 +24,12 @@ final class LineSplitter: Sendable {
     let limit: Int?
 
     private struct State {
-        var buffer = Data()
+        var buffer: [UInt8] = []
+        /// How much of the buffer's start is known to have no newline.
+        var searched = 0
         /// While a line over the limit is being discarded: how much of it
         /// has come so far, and its last bytes.
-        var discarding: (bytes: Int, tail: Data)?
+        var discarding: (bytes: Int, tail: [UInt8])?
     }
 
     private let state = Mutex(State())
@@ -42,45 +47,55 @@ final class LineSplitter: Sendable {
     func pieces(_ data: Data) -> [Piece] {
         let limit = self.limit
         return state.withLock { state in
-            state.buffer.append(data)
+            data.withUnsafeBytes { state.buffer.append(contentsOf: $0) }
             var pieces: [Piece] = []
-            while true {
-                let end = state.buffer.firstIndex(of: 0x0A)
-                if var discarding = state.discarding {
-                    let part = state.buffer[state.buffer.startIndex..<(end ?? state.buffer.endIndex)]
-                    discarding.bytes += part.count
-                    discarding.tail = Self.tail(discarding.tail + part)
-                    guard let end else {
-                        state.buffer.removeAll()
-                        state.discarding = discarding
-                        break
-                    }
-                    state.buffer.removeSubrange(state.buffer.startIndex...end)
+            // Where the line being looked at begins: the ones before it go
+            // from the buffer together, at the end.
+            var start = 0
+            while let end = Self.newline(in: state.buffer, from: max(start, state.searched)) {
+                let line = state.buffer[start..<end]
+                if let discarding = state.discarding {
                     state.discarding = nil
-                    pieces.append(.tooLong(bytes: discarding.bytes, tail: String(decoding: discarding.tail, as: UTF8.self)))
-                    continue
-                }
-                guard let end else {
-                    // No newline yet: past the limit, it is dropped as it comes.
-                    if let limit, state.buffer.count > limit {
-                        state.discarding = (state.buffer.count, Self.tail(state.buffer))
-                        state.buffer.removeAll()
-                    }
-                    break
-                }
-                let line = state.buffer[state.buffer.startIndex..<end]
-                if let limit, line.count > limit {
-                    pieces.append(.tooLong(bytes: line.count, tail: String(decoding: Self.tail(line), as: UTF8.self)))
+                    pieces.append(.tooLong(bytes: discarding.bytes + line.count, tail: Self.words(Self.tail(discarding.tail + line.suffix(Self.tailBytes)))))
+                } else if let limit, line.count > limit {
+                    pieces.append(.tooLong(bytes: line.count, tail: Self.words(Self.tail(line))))
                 } else {
-                    pieces.append(.line(String(decoding: line, as: UTF8.self)))
+                    pieces.append(.line(Self.words(line)))
                 }
-                state.buffer.removeSubrange(state.buffer.startIndex...end)
+                start = end + 1
             }
+            // What is left has no newline yet: past the limit, it is dropped
+            // as it comes.
+            let rest = state.buffer[start...]
+            if let discarding = state.discarding {
+                state.discarding = (discarding.bytes + rest.count, Self.tail(discarding.tail + rest.suffix(Self.tailBytes)))
+                state.buffer = []
+            } else if let limit, rest.count > limit {
+                state.discarding = (rest.count, Self.tail(rest))
+                state.buffer = []
+            } else if start > 0 {
+                // A copy, so that a long line's memory goes with it.
+                state.buffer = Array(rest)
+            }
+            state.searched = state.buffer.count
             return pieces
         }
     }
 
-    private static func tail(_ data: Data) -> Data {
-        Data(data.suffix(tailBytes))
+    /// The first newline at or after `from`.
+    private static func newline(in buffer: [UInt8], from: Int) -> Int? {
+        buffer.withUnsafeBytes { bytes in
+            guard from < bytes.count, let base = bytes.baseAddress,
+                  let found = memchr(base + from, 0x0A, bytes.count - from) else { return nil }
+            return UnsafeRawPointer(found) - base
+        }
+    }
+
+    private static func words(_ bytes: some Collection<UInt8>) -> String {
+        String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func tail(_ bytes: some Collection<UInt8>) -> [UInt8] {
+        Array(bytes.suffix(tailBytes))
     }
 }

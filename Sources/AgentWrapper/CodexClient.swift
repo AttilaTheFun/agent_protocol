@@ -141,7 +141,10 @@ struct CodexClient: Sendable {
     /// the questions are among them), then the thread, resumed by `resume`
     /// when it is one, else started; with `fork`, a copy of `resume`
     /// (`thread/fork`, through the turn `at` for a branch), whose id is the
-    /// session's once it comes, as a new thread's is.
+    /// session's once it comes, as a new thread's is. Neither answer is to
+    /// carry the thread's turns (`excludeTurns`), which nothing here reads:
+    /// a long thread's are hundreds of megabytes on one line, and all that
+    /// Codex says next waits behind it.
     mutating func open(resume: String, fork: Bool = false, at: String = "") -> [String] {
         var lines = [request("initialize", ["clientInfo": ["name": "agent-wrapper", "version": "1"],
                                             "capabilities": ["experimentalApi": true]], as: .initialize)]
@@ -151,12 +154,14 @@ struct CodexClient: Sendable {
             lines.append(request("thread/start", params, as: .thread(resuming: false)))
         } else if fork {
             params["threadId"] = resume
+            params["excludeTurns"] = true
             if !at.isEmpty { params["lastTurnId"] = at }
             lines.append(request("thread/fork", params, as: .thread(resuming: false)))
         } else {
             // Its turns go on it from now: the server takes requests in order.
             threadID = resume
             params["threadId"] = resume
+            params["excludeTurns"] = true
             lines.append(request("thread/resume", params, as: .thread(resuming: true)))
         }
         return lines
