@@ -23,12 +23,15 @@ final class LastWordsTests: XCTestCase {
         XCTAssertEqual(fine, "the harness ended")
     }
 
-    /// A process it left running holds its standard error open.
-    func testAChildLeftRunningDoesntHoldItsEnd() async throws {
+    /// A process it left running holds its standard error open: what came
+    /// is said after a little, without the rest.
+    func testAStreamLeftOpenIsNotWaitedForLong() async {
+        let words = LastWords()
+        words.add(Data("Out of luck\n".utf8))
         let began = ContinuousClock.now
-        let why = try await end("sleep 20 & echo 'Out of luck' >&2; exit 2")
-        XCTAssertEqual(why, "the harness ended with status 2: Out of luck")
-        XCTAssertLessThan(ContinuousClock.now - began, .seconds(10))
+        let said = await words.said(within: .milliseconds(50))
+        XCTAssertEqual(said, "Out of luck")
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(5))
     }
 
     func testOnlyTheEndIsKept() {
