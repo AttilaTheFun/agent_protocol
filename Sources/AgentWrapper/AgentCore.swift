@@ -184,17 +184,19 @@ public actor AgentCore {
         process.standardError = stderr
         let lines = AsyncStream<String>.makeStream()
         let splitter = LineSplitter()
+        let lastWords = LastWords()
         stdout.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
+                lastWords.finish()
                 lines.continuation.finish()
                 return
             }
+            lastWords.add(answer: data)
             for line in splitter.add(data) { lines.continuation.yield(line) }
         }
         let log = self.log
-        let lastWords = LastWords()
         stderr.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
@@ -207,7 +209,7 @@ public actor AgentCore {
         }
         process.terminationHandler = { [weak self] ended in
             let status = ended.terminationStatus
-            Task { await self?.harnessEnded(status: status, saying: status == 0 ? nil : await lastWords.said()) }
+            Task { await self?.harnessEnded(status: status, saying: status == 0 ? "" : await lastWords.said()) }
         }
         do {
             try process.run()
@@ -433,7 +435,7 @@ public actor AgentCore {
     /// Ends the agent: its harness asked to end, and made to.
     public func stop(grace: Duration = .seconds(3)) async {
         if echoing {
-            harnessEnded(status: 0, saying: nil)
+            harnessEnded(status: 0, saying: "")
             return
         }
         guard let process, process.isRunning else { return }
@@ -905,8 +907,8 @@ public actor AgentCore {
         return String(String(decoding: data, as: UTF8.self).dropFirst().dropLast())
     }
 
-    /// `words`: the last it wrote to its standard error, where it failed.
-    private func harnessEnded(status: Int32, saying words: String?) {
+    /// `words`: how it failed (LastWords), where it did.
+    private func harnessEnded(status: Int32, saying words: String) {
         guard endedBecause == nil, !awaitingReturn else { return }
         if let handingBack {
             // A hand-back: the conversation returned first, then the end.
@@ -923,9 +925,9 @@ public actor AgentCore {
     }
 
     /// The harness's end, told: to its watchers and its waiters.
-    private func told(status: Int32, saying words: String?) {
+    private func told(status: Int32, saying words: String) {
         guard endedBecause == nil else { return }
-        let why = status == 0 ? "the harness ended" : "the harness ended with status \(status)" + (words.map { ": " + $0 } ?? "")
+        let why = status == 0 ? "the harness ended" : "the harness ended with status \(status)" + words
         endedBecause = why
         // Codex's approvals wait no longer.
         for id in codexAsks.values { approvals?.yield(.withdraw(id)) }
