@@ -20,4 +20,7 @@ public enum WrapperOutput: Sendable, Equatable {
     /// Something for the session's user that isn't a row (what the memory
     /// guard stopped): WrapperMessage.notice.
     case notice(String)
+    /// A model change the harness didn't take, and why
+    /// (WrapperMessage.model_refused).
+    case modelRefused(String, reason: String)
 }

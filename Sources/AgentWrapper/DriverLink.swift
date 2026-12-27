@@ -106,6 +106,8 @@ public struct DriverLink: Sendable {
                         case .failure(let words): sending.yield(.with { $0.failure = words })
                         case .sideAnswer(let answer): sending.yield(.with { $0.sideAnswer = answer })
                         case .notice(let words): sending.yield(.with { $0.notice = words })
+                        case .modelRefused(let model, let reason):
+                            sending.yield(.with { $0.modelRefused = .with { $0.model = model; $0.reason = reason } })
                         }
                     }
                     sending.finish()
