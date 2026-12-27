@@ -433,7 +433,7 @@ public actor AgentCore {
     /// Ends the agent: its harness asked to end, and made to.
     public func stop(grace: Duration = .seconds(3)) async {
         if echoing {
-            harnessEnded(status: 0)
+            harnessEnded(status: 0, saying: nil)
             return
         }
         guard let process, process.isRunning else { return }
