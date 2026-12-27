@@ -25,6 +25,37 @@ final class LineLimitTests: XCTestCase {
         XCTAssertEqual(LineSplitter().add(Data((String(repeating: "y", count: 100_000) + "\n").utf8)).map(\.count), [100_000])
     }
 
+    /// Lines across pieces, several in one, and empty ones: as they were.
+    func testLinesComeWholeHoweverTheyAreCut() {
+        let text = "one\n\ntwo two\nthrée\n\n\nlast"
+        let bytes = Array(text.utf8)
+        for size in 1...bytes.count {
+            let splitter = LineSplitter()
+            var lines: [String] = []
+            for start in stride(from: 0, to: bytes.count, by: size) {
+                lines += splitter.add(Data(bytes[start..<min(start + size, bytes.count)]))
+            }
+            XCTAssertEqual(lines, ["one", "", "two two", "thrée", "", ""], "in pieces of \(size)")
+            XCTAssertEqual(splitter.add(Data("\n".utf8)), ["last"], "in pieces of \(size)")
+        }
+    }
+
+    /// A line of 300 MB in a pipe's pieces takes seconds: each byte is
+    /// looked at once. (Looked at again with each piece, 10 MB took
+    /// minutes, and a resumed Codex session said nothing.)
+    func testAVeryLongLineTakesTimeByItsLength() {
+        let splitter = LineSplitter()
+        let piece = Data(repeating: UInt8(ascii: "x"), count: 65536), count = 4800
+        let began = ContinuousClock.now
+        for _ in 0..<count {
+            guard splitter.pieces(piece).isEmpty else { return XCTFail("a line before its end") }
+            // The old way would take hours: ended here.
+            guard ContinuousClock.now - began < .seconds(30) else { return XCTFail("not done in 30 s") }
+        }
+        XCTAssertEqual(splitter.add(Data("\nnext\n".utf8)).map(\.utf8.count), [count * piece.count, 4])
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(30))
+    }
+
     func testTheIdAMessageEndsWithIsFound() {
         XCTAssertEqual(MCPRelay.trailingID(#"…"arguments":{"text":"xxx"}},"jsonrpc":"2.0","id":7}"#), "7")
         XCTAssertEqual(MCPRelay.trailingID(#"…"jsonrpc":"2.0","id" : "a\"b" } "#), #""a\"b""#)

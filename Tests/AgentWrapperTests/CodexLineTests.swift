@@ -227,6 +227,7 @@ final class CodexLineTests: XCTestCase {
         XCTAssertEqual(opening.count, 3)
         XCTAssertTrue(opening[2].contains(#""method":"thread/fork""#), opening[2])
         XCTAssertTrue(opening[2].contains(#""threadId":"t0""#) && opening[2].contains(#""lastTurnId":"turn-3""#), opening[2])
+        XCTAssertTrue(opening[2].contains(#""excludeTurns":true"#), opening[2])
         XCTAssertEqual(client.turn("hi"), [], "no copy yet")
         let forked = client.take(#"{"id":2,"result":{"thread":{"id":"fork-1"}}}"#)
         XCTAssertEqual(forked.events, [.session("fork-1")])
