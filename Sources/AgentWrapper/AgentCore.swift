@@ -194,13 +194,20 @@ public actor AgentCore {
             for line in splitter.add(data) { lines.continuation.yield(line) }
         }
         let log = self.log
+        let lastWords = LastWords()
         stderr.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil } else { log("harness: " + String(decoding: data, as: UTF8.self)) }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                lastWords.finish()
+            } else {
+                lastWords.add(data)
+                log("harness: " + String(decoding: data, as: UTF8.self))
+            }
         }
         process.terminationHandler = { [weak self] ended in
             let status = ended.terminationStatus
-            Task { await self?.harnessEnded(status: status) }
+            Task { await self?.harnessEnded(status: status, saying: status == 0 ? nil : await lastWords.said()) }
         }
         do {
             try process.run()
@@ -898,7 +905,8 @@ public actor AgentCore {
         return String(String(decoding: data, as: UTF8.self).dropFirst().dropLast())
     }
 
-    private func harnessEnded(status: Int32) {
+    /// `words`: the last it wrote to its standard error, where it failed.
+    private func harnessEnded(status: Int32, saying words: String?) {
         guard endedBecause == nil, !awaitingReturn else { return }
         if let handingBack {
             // A hand-back: the conversation returned first, then the end.
@@ -907,17 +915,17 @@ public actor AgentCore {
             let session = self.session
             Task {
                 await handingBack(session)
-                self.told(status: status)
+                self.told(status: status, saying: words)
             }
             return
         }
-        told(status: status)
+        told(status: status, saying: words)
     }
 
     /// The harness's end, told: to its watchers and its waiters.
-    private func told(status: Int32) {
+    private func told(status: Int32, saying words: String?) {
         guard endedBecause == nil else { return }
-        let why = status == 0 ? "the harness ended" : "the harness ended with status \(status)"
+        let why = status == 0 ? "the harness ended" : "the harness ended with status \(status)" + (words.map { ": " + $0 } ?? "")
         endedBecause = why
         // Codex's approvals wait no longer.
         for id in codexAsks.values { approvals?.yield(.withdraw(id)) }

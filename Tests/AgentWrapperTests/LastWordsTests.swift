@@ -1,0 +1,38 @@
+import AgentProtocol
+import Foundation
+import XCTest
+@testable import AgentWrapper
+
+/// Why a harness ended, in its own last words.
+final class LastWordsTests: XCTestCase {
+    private func end(_ script: String) async throws -> String {
+        let core = AgentCore(agent: .init(), spec: .init(), launch: HarnessLaunch(executable: "/bin/sh", arguments: ["-c", script]))
+        try await core.start()
+        return await core.ended()
+    }
+
+    func testAFailedStartSaysWhy() async throws {
+        let why = try await end("echo 'not this' >&2; printf '\\033[31m✗ Not signed in.\\033[0m\\n↳ Run `ori login`.\\n\\n' >&2; exit 1")
+        XCTAssertEqual(why, "the harness ended with status 1: ✗ Not signed in. ↳ Run `ori login`.")
+    }
+
+    func testAnEndThatSaysNothingIsItsStatusAlone() async throws {
+        let failed = try await end("exit 3")
+        XCTAssertEqual(failed, "the harness ended with status 3")
+        let fine = try await end("echo warning >&2; exit 0")
+        XCTAssertEqual(fine, "the harness ended")
+    }
+
+    /// A process it left running holds its standard error open.
+    func testAChildLeftRunningDoesntHoldItsEnd() async throws {
+        let began = ContinuousClock.now
+        let why = try await end("sleep 20 & echo 'Out of luck' >&2; exit 2")
+        XCTAssertEqual(why, "the harness ended with status 2: Out of luck")
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(10))
+    }
+
+    func testOnlyTheEndIsKept() {
+        XCTAssertNil(LastWords.reason(" \n\n"))
+        XCTAssertEqual(LastWords.reason(String(repeating: "a", count: 1000))?.count, LastWords.saidCharacters)
+    }
+}
