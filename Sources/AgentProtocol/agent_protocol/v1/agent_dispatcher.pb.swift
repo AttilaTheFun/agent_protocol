@@ -111,7 +111,8 @@ public nonisolated struct AgentProtocol_V1_Job: @unchecked Sendable {
     set {_uniqueStorage()._ref = newValue}
   }
 
-  /// "claude", "codex", "ori-claude", "ori-codex", "echo"; empty for the runner's default.
+  /// "claude", "codex", "ori-claude", "ori-codex",
+  /// "antigravity", "echo"; empty for the runner's default.
   public var harness: String {
     get {_storage._harness}
     set {_uniqueStorage()._harness = newValue}

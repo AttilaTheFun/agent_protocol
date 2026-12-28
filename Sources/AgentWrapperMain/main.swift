@@ -107,7 +107,7 @@ let core: AgentCore
 do {
     let mcp = mcpServer.map { HarnessLaunch.MCP(command: HarnessLaunch.ownPath(), socket: $0.path) }
     let launch = try HarnessLaunch.for(options.spec, claudeProgram: options.claudeProgram, codexProgram: options.codexProgram,
-                                       oriProgram: options.oriProgram, mcp: mcp)
+                                       oriProgram: options.oriProgram, antigravityProgram: options.antigravityProgram, mcp: mcp)
     core = AgentCore(agent: options.agent, spec: options.spec, launch: launch, approvals: relay, log: log)
     try await core.start()
 } catch {

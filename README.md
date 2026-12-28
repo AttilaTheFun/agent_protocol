@@ -149,8 +149,8 @@ AGENT_DRIVER_URL=http://127.0.0.1:7434 agent-wrapper --agent <uuid> --dispatcher
 It runs the harness (Claude Code in print mode, stream JSON both ways; or
 Codex's app server with `--harness codex`), sends its first prompt, and
 takes later messages from its driver. It ends when the agent does.
-`AGENT_WRAPPER_CLAUDE` stands in for `claude` and `AGENT_WRAPPER_CODEX` for
-`codex`, as the tests' stand-ins do. `agent-wrapper --version` says its
+`AGENT_WRAPPER_CLAUDE` stands in for `claude`, `AGENT_WRAPPER_CODEX` for
+`codex` and `AGENT_WRAPPER_AGY` for `agy`, as the tests' stand-ins do. `agent-wrapper --version` says its
 version (its release's), which its hello carries too (`WrapperHello.version`);
 a release is proposed only when `WrapperVersion.current` is its version.
 
@@ -203,6 +203,27 @@ speaking JSON-RPC a line on stdio:
 - Not yet for Codex: moving its conversation between computers
   (`Conversation`, `ReturnConversation` are Claude's), and anything the
   protocol has no field for (rate limits, the goal, notices).
+
+**Antigravity** (`--harness antigravity`) is Google's `agy acp
+--process-per-session --disable-telemetry`, spoken to by the Agent Client
+Protocol, version 1 (ACPClient), JSON-RPC a line on stdio:
+- It is Google's program unchanged. It signs in by itself (`agy login`) and
+  keeps its own sign-in; the wrapper neither reads it nor changes what it
+  sends. `AGENT_ANTIGRAVITY_DIR`, where set, is where it keeps its files
+  (`--gemini-dir`). Signed out, a turn fails with "Please run /login".
+- `session/new`, `session/resume` or `session/fork`, then a
+  `session/prompt` for each message; `session/cancel` interrupts. Model and
+  effort are the session's options (`session/set_config_option`).
+- Its words and thoughts come in pieces and are told as whole rows; tools,
+  their results and the context as for the others.
+- What it asks to do goes to the driver when the agent asks, and is allowed
+  once when it acts; never "always", and "cancelled" where nothing less is
+  offered. It is offered neither files nor a
+  terminal of the wrapper's: it uses its own.
+- Not yet: side questions, a branch from the middle of a conversation,
+  moving a conversation between computers, and MCP servers that need a
+  token (the protocol would hand the agent the token itself; the session
+  is told once which were left out).
 
 **A session moved to a runner** comes as a job with `resume_session_id` and
 `sources`. Before the harness starts, the wrapper:

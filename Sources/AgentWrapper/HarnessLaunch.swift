@@ -12,12 +12,25 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// For Codex's app server (`codex`): how its thread is started. Nil for
     /// a harness speaking Claude Code's stream JSON.
     public var codex: Codex?
+    /// For an agent of the Agent Client Protocol (`antigravity`).
+    public var acp: ACP?
 
-    public init(executable: String, arguments: [String], environment: [String: String] = [:], codex: Codex? = nil) {
+    public init(executable: String, arguments: [String], environment: [String: String] = [:], codex: Codex? = nil, acp: ACP? = nil) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.codex = codex
+        self.acp = acp
+    }
+
+    /// How an ACP agent's session is made (session/new, session/resume).
+    public struct ACP: Sendable, Equatable {
+        /// The agent's name, as people know it.
+        public var name: String
+        /// Its MCP servers, as the protocol's JSON (`mcpServers`).
+        public var servers: String
+        /// Those left out of them, by name, as they need a token.
+        public var leftOut: [String]
     }
 
     /// How Codex's thread is started (thread/start, thread/resume).
@@ -157,6 +170,48 @@ public struct HarnessLaunch: Sendable, Equatable {
         return HarnessLaunch(executable: executable, arguments: arguments, environment: environment, codex: settings)
     }
 
+    /// Antigravity's CLI, `agy acp`, as an agent of the Agent Client
+    /// Protocol (ACPClient), in a process of its own for each session. It is
+    /// Google's program as it is: it signs in by itself, keeps its own
+    /// sign-in, and nothing here reads or changes what it sends. Its
+    /// telemetry is always off. `AGENT_ANTIGRAVITY_DIR` in the wrapper's
+    /// environment is where it keeps its files (its own place without). The
+    /// model, the effort and a resumed session are the session's
+    /// (ACPClient), not flags.
+    public static func antigravity(_ spec: AgentProtocol_V1_AgentSpec, program: String? = nil, mcp: MCP? = nil,
+                                   environment: [String: String] = ProcessInfo.processInfo.environment) throws(Problem) -> HarnessLaunch {
+        // The protocol copies a session whole: from the middle, it would be another conversation than asked for.
+        guard !spec.forkSession || spec.forkAt.isEmpty else { throw .unsupported("antigravity from the middle of a conversation") }
+        guard let executable = program ?? locate("agy", path: environment["PATH"]) else { throw .notFound("agy") }
+        var arguments = ["acp", "--process-per-session", "--disable-telemetry"]
+        if let folder = environment["AGENT_ANTIGRAVITY_DIR"], !folder.isEmpty { arguments += ["--gemini-dir", folder] }
+        return HarnessLaunch(executable: executable, arguments: arguments, environment: mcp.map { [mcpSocketVariable: $0.socket] } ?? [:],
+                             acp: acpServers(spec.mcpServers, own: mcp, for: "Antigravity"))
+    }
+
+    /// The MCP servers as the protocol has them: "visor", the wrapper's, on
+    /// stdio, and the spec's HTTP ones by their names. One that needs a
+    /// token is left out: the protocol would carry the token itself, and
+    /// the agent may keep what it is given.
+    static func acpServers(_ servers: [String: String], own: MCP?, for name: String) -> ACP {
+        var all: [[String: Any]] = [], leftOut: [String] = []
+        if let own {
+            all.append(["name": "visor", "command": own.command, "args": ["mcp"],
+                        "env": [["name": mcpSocketVariable, "value": own.socket]]])
+        }
+        for server in servers.keys.sorted() where server != "visor" {
+            guard let object = try? JSONSerialization.jsonObject(with: Data((servers[server] ?? "").utf8)) as? [String: Any],
+                  let url = object["url"] as? String, !url.isEmpty else { continue }
+            guard ["bearerTokenEnvVar", "headersHelper", "headers"].allSatisfy({ object[$0] == nil }) else {
+                leftOut.append(server)
+                continue
+            }
+            all.append(["type": "http", "name": server, "url": url, "headers": [Any]()])
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: all, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("[]".utf8)
+        return ACP(name: name, servers: String(decoding: data, as: UTF8.self), leftOut: leftOut)
+    }
+
     /// The spec's further MCP servers as Codex takes them (`-c
     /// mcp_servers.<name>.…`), in their names' order: each an HTTP server
     /// (its entry's `url`), with its bearer token read from the variable its
@@ -230,12 +285,13 @@ public struct HarnessLaunch: Sendable, Equatable {
 
     /// The launch for `spec`'s harness ("claude" when it names none).
     public static func `for`(_ spec: AgentProtocol_V1_AgentSpec, claudeProgram: String? = nil, codexProgram: String? = nil,
-                             oriProgram: String? = nil, mcp: MCP? = nil) throws(Problem) -> HarnessLaunch {
+                             oriProgram: String? = nil, antigravityProgram: String? = nil, mcp: MCP? = nil) throws(Problem) -> HarnessLaunch {
         let (name, throughOri) = family(of: spec.harness)
         let launch: HarnessLaunch
         switch name {
         case "claude": launch = try claude(spec, program: claudeProgram, mcp: mcp)
         case "codex": launch = try codex(spec, program: codexProgram, mcp: mcp)
+        case "antigravity": launch = try antigravity(spec, program: antigravityProgram, mcp: mcp)
         case "echo": launch = .echo
         default: throw .unsupported(spec.harness)
         }
