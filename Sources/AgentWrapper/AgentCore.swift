@@ -237,7 +237,7 @@ public actor AgentCore {
                                                   model: spec.model, effort: spec.effort))
         } else if let acp = launch.acp {
             opening = ACPClient(name: acp.name, settings: .init(folder: place, asks: !spec.skipPermissions, model: spec.model,
-                                                                effort: spec.effort, servers: acp.servers))
+                                                                effort: spec.effort, servers: acp.servers, leftOut: acp.leftOut))
         }
         if var client = opening {
             // It says what it does as it begins, as Claude's partial

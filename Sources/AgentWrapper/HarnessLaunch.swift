@@ -29,6 +29,8 @@ public struct HarnessLaunch: Sendable, Equatable {
         public var name: String
         /// Its MCP servers, as the protocol's JSON (`mcpServers`).
         public var servers: String
+        /// Those left out of them, by name, as they need a token.
+        public var leftOut: [String]
     }
 
     /// How Codex's thread is started (thread/start, thread/resume).
@@ -184,27 +186,30 @@ public struct HarnessLaunch: Sendable, Equatable {
         var arguments = ["acp", "--process-per-session", "--disable-telemetry"]
         if let folder = environment["AGENT_ANTIGRAVITY_DIR"], !folder.isEmpty { arguments += ["--gemini-dir", folder] }
         return HarnessLaunch(executable: executable, arguments: arguments, environment: mcp.map { [mcpSocketVariable: $0.socket] } ?? [:],
-                             acp: ACP(name: "Antigravity", servers: acpServers(spec.mcpServers, own: mcp)))
+                             acp: acpServers(spec.mcpServers, own: mcp, for: "Antigravity"))
     }
 
     /// The MCP servers as the protocol has them: "visor", the wrapper's, on
     /// stdio, and the spec's HTTP ones by their names. One that needs a
     /// token is left out: the protocol would carry the token itself, and
     /// the agent may keep what it is given.
-    static func acpServers(_ servers: [String: String], own: MCP?) -> String {
-        var all: [[String: Any]] = []
+    static func acpServers(_ servers: [String: String], own: MCP?, for name: String) -> ACP {
+        var all: [[String: Any]] = [], leftOut: [String] = []
         if let own {
             all.append(["name": "visor", "command": own.command, "args": ["mcp"],
                         "env": [["name": mcpSocketVariable, "value": own.socket]]])
         }
-        for name in servers.keys.sorted() where name != "visor" {
-            guard let object = try? JSONSerialization.jsonObject(with: Data((servers[name] ?? "").utf8)) as? [String: Any],
-                  let url = object["url"] as? String, !url.isEmpty,
-                  ["bearerTokenEnvVar", "headersHelper", "headers"].allSatisfy({ object[$0] == nil }) else { continue }
-            all.append(["type": "http", "name": name, "url": url, "headers": [Any]()])
+        for server in servers.keys.sorted() where server != "visor" {
+            guard let object = try? JSONSerialization.jsonObject(with: Data((servers[server] ?? "").utf8)) as? [String: Any],
+                  let url = object["url"] as? String, !url.isEmpty else { continue }
+            guard ["bearerTokenEnvVar", "headersHelper", "headers"].allSatisfy({ object[$0] == nil }) else {
+                leftOut.append(server)
+                continue
+            }
+            all.append(["type": "http", "name": server, "url": url, "headers": [Any]()])
         }
         let data = (try? JSONSerialization.data(withJSONObject: all, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("[]".utf8)
-        return String(decoding: data, as: UTF8.self)
+        return ACP(name: name, servers: String(decoding: data, as: UTF8.self), leftOut: leftOut)
     }
 
     /// The spec's further MCP servers as Codex takes them (`-c

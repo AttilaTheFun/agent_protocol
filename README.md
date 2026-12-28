@@ -217,11 +217,13 @@ Protocol, version 1 (ACPClient), JSON-RPC a line on stdio:
 - Its words and thoughts come in pieces and are told as whole rows; tools,
   their results and the context as for the others.
 - What it asks to do goes to the driver when the agent asks, and is allowed
-  once when it acts; never "always". It is offered neither files nor a
+  once when it acts; never "always", and "cancelled" where nothing less is
+  offered. It is offered neither files nor a
   terminal of the wrapper's: it uses its own.
 - Not yet: side questions, a branch from the middle of a conversation,
   moving a conversation between computers, and MCP servers that need a
-  token (the protocol would hand the agent the token itself).
+  token (the protocol would hand the agent the token itself; the session
+  is told once which were left out).
 
 **A session moved to a runner** comes as a job with `resume_session_id` and
 `sources`. Before the harness starts, the wrapper:

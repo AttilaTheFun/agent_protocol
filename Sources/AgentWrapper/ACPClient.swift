@@ -21,6 +21,8 @@ struct ACPClient: HarnessClient {
         var effort: String
         /// The session's MCP servers (`mcpServers`), as JSON.
         var servers: String = "[]"
+        /// The servers left out of them, by name: they need a token.
+        var leftOut: [String] = []
     }
 
     private enum Request: Sendable {
@@ -131,7 +133,8 @@ struct ACPClient: HarnessClient {
         return lines
     }
 
-    /// The driver's answer: this once, never for good.
+    /// The driver's answer: this once, never for good. Where only "always"
+    /// or "never" is offered, "cancelled": no rule is ever set.
     mutating func answer(_ id: String, _ decision: MCPRelay.Decision) -> [String] {
         guard let options = asked.removeValue(forKey: id) else { return [] }
         var allowed = false
@@ -140,11 +143,10 @@ struct ACPClient: HarnessClient {
     }
 
     private static func outcome(_ options: [(id: String, kind: String)], allowed: Bool) -> [String: Any] {
-        let kinds = allowed ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"]
-        for kind in kinds {
-            if let option = options.first(where: { $0.kind == kind }) { return ["outcome": ["outcome": "selected", "optionId": option.id]] }
+        guard let option = options.first(where: { $0.kind == (allowed ? "allow_once" : "reject_once") }) else {
+            return ["outcome": ["outcome": "cancelled"]]
         }
-        return ["outcome": ["outcome": "cancelled"]]
+        return ["outcome": ["outcome": "selected", "optionId": option.id]]
     }
 
     /// Not yet: a copy of the session could act on its own, as nothing in
@@ -171,7 +173,17 @@ struct ACPClient: HarnessClient {
         }
         guard method == "session/update", let update = params["update"] as? [String: Any],
               sessionID == nil || params["sessionId"] as? String == sessionID else { return ([], []) }
-        return (updated(update), [])
+        return ((prompting ? saidLeftOut() : []) + updated(update), [])
+    }
+
+    /// The servers left out, told once, with the first turn's first words:
+    /// as the session is made there may be no driver to hear it yet.
+    private mutating func saidLeftOut() -> [Event] {
+        guard !settings.leftOut.isEmpty else { return [] }
+        defer { settings.leftOut = [] }
+        let one = settings.leftOut.count == 1
+        return [.said("\(name) doesn't have the tools of \(settings.leftOut.joined(separator: ", ")) here: "
+            + "\(one ? "that server needs" : "those servers need") a token, which it isn't given.")]
     }
 
     private mutating func permission(_ id: String, _ params: [String: Any]) -> (events: [Event], lines: [String]) {
@@ -318,7 +330,7 @@ struct ACPClient: HarnessClient {
             }
             return (events, lines)
         case .prompt:
-            var events = messageOver() + thoughtOver()
+            var events = saidLeftOut() + messageOver() + thoughtOver()
             // A call it never ended ends with its turn.
             calls = [:]
             events += asked.keys.sorted().map { .withdrawn(id: $0) }

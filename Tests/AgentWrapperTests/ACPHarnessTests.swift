@@ -180,6 +180,29 @@ final class ACPHarnessTests: XCTestCase {
         XCTAssertEqual(chosen(Array(client.interrupt().dropFirst())), ["cancelled"])
     }
 
+    /// Offered only "always" and "never", neither is chosen, whoever answers.
+    func testARuleForGoodIsNeverSet() {
+        let forGood = #"{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1","title":"rm a"},"options":[{"optionId":"ever","name":"Always","kind":"allow_always"},{"optionId":"never","name":"Never","kind":"reject_always"}]}}"#
+        var asking = client(asks: true)
+        _ = asking.take(forGood)
+        XCTAssertEqual(chosen(asking.answer("7", .allow(updatedInputJSON: ""))), ["cancelled"])
+        _ = asking.take(forGood)
+        XCTAssertEqual(chosen(asking.answer("7", .deny("no"))), ["cancelled"])
+        var acting = client(asks: false)
+        XCTAssertEqual(chosen(acting.take(forGood).lines), ["cancelled"])
+    }
+
+    func testAServerLeftOutIsSaidOnceByName() {
+        var client = ACPClient(name: "Antigravity", settings: .init(folder: "/work", asks: true, model: "", effort: "", leftOut: ["nimbus"]))
+        _ = client.open(resume: "s", fork: false, at: "")
+        _ = client.turn("go")
+        let word = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi"}}}}"#
+        XCTAssertEqual(client.take(word).events, [
+            .said("Antigravity doesn't have the tools of nimbus here: that server needs a token, which it isn't given."), .responding,
+        ])
+        XCTAssertTrue(client.take(word).events.isEmpty)
+    }
+
     func testAnAgentThatActsIsAllowedOnce() {
         var client = client(asks: false)
         let (events, lines) = client.take(Self.permission)
@@ -211,5 +234,6 @@ final class ACPHarnessTests: XCTestCase {
         XCTAssertEqual(launch.arguments, ["acp", "--process-per-session", "--disable-telemetry", "--gemini-dir", "/s/agy"])
         XCTAssertTrue(launch.acp?.servers.contains("http://a/mcp") == true)
         XCTAssertFalse(launch.acp?.servers.contains("http://b/mcp") == true)
+        XCTAssertEqual(launch.acp?.leftOut, ["secret"])
     }
 }
