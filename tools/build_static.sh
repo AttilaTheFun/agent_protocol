@@ -41,12 +41,16 @@ for pair in aarch64:arm64 x86_64:amd64; do
     name="agent-wrapper-linux-${pair##*:}"
     libcxx="$(find "$sdks" -path "*musl*/$triple/usr/lib/libc++.a" | head -1)"
     [ -n "$libcxx" ] || { echo "$me: no libc++.a for $triple in the SDK" >&2; exit 1; }
+    # Its headers named too: clang takes those beside itself first (Ubuntu's
+    # libc++-dev puts some there), which don't know musl.
+    headers="$(dirname "$(dirname "$libcxx")")/include/c++/v1"
+    [ -f "$headers/locale" ] || { echo "$me: no C++ headers for $triple in the SDK" >&2; exit 1; }
     shim="$work/agent-wrapper-libstdcxx-$triple"
     mkdir -p "$shim"
     ln -sf "$libcxx" "$shim/libstdc++.a"
     scratch="$work/agent-wrapper-static-$triple"
     swift build -c release --product agent-wrapper --swift-sdks-path "$sdks" --swift-sdk "$triple-swift-linux-musl" \
-        --scratch-path "$scratch" -Xcxx -stdlib=libc++ -Xlinker -L"$shim" \
+        --scratch-path "$scratch" -Xcxx -stdlib=libc++ -Xcxx -nostdinc++ -Xcxx -isystem -Xcxx "$headers" -Xlinker -L"$shim" \
         -Xswiftc -use-ld=lld -Xlinker -lc++abi -Xlinker -lunwind -Xlinker --strip-all \
         -Xswiftc -Xclang-linker -Xswiftc --rtlib=compiler-rt -Xswiftc -Xclang-linker -Xswiftc --unwindlib=libunwind
     built="$(find "$scratch" -path "*Release-staticlinux-$triple*" -name agent-wrapper -type f | head -1)"
