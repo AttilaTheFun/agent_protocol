@@ -172,7 +172,11 @@ speaking JSON-RPC a line on stdio:
   once: `thread/start`, or `thread/resume` of `resume_session_id`. The
   thread's id is the session's. The model goes on the thread and each
   turn, the effort on each turn. When the agent acts, the thread's
-  `approvalPolicy` is `never`; when it asks, `on-request`. Its sandbox is
+  `approvalPolicy` is `never`; when it asks, `on-request`. With `never`,
+  the MCP servers the wrapper adds get `default_tools_approval_mode =
+  "approve"`, as Codex in its own sandbox would refuse their tools unless
+  marked read-only; those in the person's own `config.toml` stay as they
+  are. Its sandbox is
   `danger-full-access` only when it acts in a container
   (`AGENT_IN_CONTAINER=1` or `VISOR_IN_CONTAINER=1`, else Docker's or
   Podman's marker), otherwise Codex's `workspace-write`.

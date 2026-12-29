@@ -155,6 +155,32 @@ final class CodexLineTests: XCTestCase {
         XCTAssertEqual(launch.arguments.filter { $0.hasPrefix("mcp_servers.visor.") }.count, 3, "the wrapper's own visor alone")
     }
 
+    /// Acting (skip_permissions), Codex is told to approve the tools of the
+    /// servers the wrapper adds, by name, in a container or not; asking, it
+    /// is told nothing, and no other server is ever named.
+    func testItsOwnServersAreApprovedOnlyWhenItActs() throws {
+        var spec = AgentProtocol_V1_AgentSpec()
+        spec.mcpServers = ["plain": #"{"type":"http","url":"https://example.invalid/mcp"}"#, "nourl": #"{"command":"x"}"#]
+        let mcp = HarnessLaunch.MCP(command: "/w", socket: "/s")
+        for harness in ["codex", "ori-codex"] {
+            spec.harness = harness
+            for acts in [false, true] {
+                spec.skipPermissions = acts
+                let launch = try HarnessLaunch.for(spec, codexProgram: "/bin/codex", oriProgram: "/bin/ori", mcp: mcp)
+                XCTAssertEqual(launch.arguments.filter { $0.contains("approval") }, acts ? [
+                    #"mcp_servers.visor.default_tools_approval_mode="approve""#,
+                    #"mcp_servers.plain.default_tools_approval_mode="approve""#,
+                ] : [], "\(harness), acting: \(acts)")
+            }
+        }
+        spec.harness = "codex"
+        for contained in [false, true] {
+            let alone = try HarnessLaunch.codex(spec, program: "/bin/codex", contained: contained)
+            XCTAssertEqual(alone.arguments.filter { $0.contains("approval") },
+                           [#"mcp_servers.plain.default_tools_approval_mode="approve""#], "no server of its own, none named")
+        }
+    }
+
     /// The client: a turn asked before the thread has its id waits for it;
     /// an interrupt before the turn has its id waits for that.
     func testTheClientWaitsForTheThreadAndTheTurn() {
