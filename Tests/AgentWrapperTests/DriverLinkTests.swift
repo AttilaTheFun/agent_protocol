@@ -121,6 +121,41 @@ final class DriverLinkTests: XCTestCase {
         await linking.value
     }
 
+    /// What a driver missed comes before the end: the rows (a message begun
+    /// among them, by its own id), then the state (what still waits), then
+    /// that it ended. So it can tell what was never begun.
+    func testTheRowsAndWhatWaitsAreToldBeforeTheEnd() async throws {
+        let driver = TestDriver()
+        let transport = HTTP2ServerTransport.Posix(address: .ipv4(host: "127.0.0.1", port: 0), transportSecurity: .plaintext)
+        try await withGRPCServer(transport: transport, services: [driver]) { server in
+            let address = try await transport.listeningAddress
+            let port = try XCTUnwrap(address.ipv4?.port)
+            let core = AgentCore(agent: .with { $0.uuid = "a5" }, spec: .with { $0.harness = "claude" },
+                                 launch: HarnessLaunch(executable: FakeClaude.interruptible, arguments: []))
+            try await core.start()
+            await core.send(id: "m1", text: "slow first")
+            await core.send(id: "m2", text: "second")
+            await core.stop(grace: .milliseconds(200))
+            _ = await core.ended()
+            let link = try XCTUnwrap(DriverLink(url: "http://127.0.0.1:\(port)", core: core, hostName: "test-host"))
+            let linking = Task { await link.run() }
+            await link.endTold(within: .seconds(10))
+            await linking.value
+            let told = driver.heard.withLock { heard in
+                heard.compactMap { message -> String? in
+                    switch message.message {
+                    case .entries(let rows): "rows " + rows.entries.filter { $0.role == .user }.map(\.id).joined(separator: ",")
+                    case .state(let state): "waits " + state.queued.joined(separator: ",")
+                    case .ended: "ended"
+                    default: nil
+                    }
+                }
+            }
+            XCTAssertEqual(told, ["rows m1", "waits second", "ended"])
+            server.beginGracefulShutdown()
+        }
+    }
+
     /// A native session's wrapper reaches its driver at a socket file
     /// (`unix:///path`), as Visor gives it one: the same stream, no port.
     func testTheWrapperReachesItsDriverAtASocketFile() async throws {
