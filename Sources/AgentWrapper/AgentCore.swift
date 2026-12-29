@@ -42,6 +42,11 @@ public actor AgentCore {
     /// Model changes sent to Claude and not yet answered: the model each
     /// asks for, by its request's id (changeModel).
     private var modelChanges: [String: String] = [:]
+    /// The model of Claude's last message, and, from a change of model until
+    /// the next turn or another model's message, the one it was changed
+    /// from: a message of its still on the way isn't a fall back to it.
+    private var answeredBy = ""
+    private var changedFrom: String?
     /// Side questions sent to Claude and not yet answered: each one's id,
     /// by its control request's.
     private var sideQuestions: [String: String] = [:]
@@ -558,10 +563,19 @@ public actor AgentCore {
                     tell(.sessionID(id))
                 }
                 if hadTurn { ownTurn() }
+                changedFrom = nil
                 if !model.isEmpty, model != now.model {
                     now.model = model
                     tell(.state(now))
                 }
+            case .answered(let model):
+                answeredBy = model
+                guard model != changedFrom else { break }
+                changedFrom = nil
+                // The init's may carry a mark the message's doesn't ("[1m]").
+                guard model != now.model, !now.model.hasPrefix(model + "[") else { break }
+                now.model = model
+                tell(.state(now))
             case .text(let message, let text):
                 ownTurn()
                 var row = block(of: message)
@@ -652,6 +666,7 @@ public actor AgentCore {
                         tell(.modelRefused(model, reason: error))
                     } else if now.model != model {
                         log("Claude's model is \(model) from now")
+                        changedFrom = answeredBy
                         now.model = model
                         tell(.state(now))
                     }
