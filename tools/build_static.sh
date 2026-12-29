@@ -56,6 +56,14 @@ for pair in aarch64:arm64 x86_64:amd64; do
         echo "$me: $name is not static" >&2
         exit 1
     fi
+    # No part of it both writable and executable, as GNU ld makes of Swift's
+    # metadata beside the code; lld keeps them apart.
+    segments="$(readelf -lW "$built")" && grep -q "^ *LOAD " <<< "$segments" \
+        || { echo "$me: readelf read no segments of $name" >&2; exit 1; }
+    if grep -E "^ *(LOAD|GNU_STACK) .* RWE " <<< "$segments" >&2; then
+        echo "$me: $name has memory both writable and executable" >&2
+        exit 1
+    fi
     cp "$built" "$out/$name"
     chmod 755 "$out/$name"
 done
