@@ -25,6 +25,9 @@ import Foundation
 ///   working directory works in `<dir>/Claude/<agent>` there (refused
 ///   unless the agent's id is a UUID and its harness one folder's name);
 /// - `AGENT_SOURCES_DIR`: where a resumed session's `sources` are cloned;
+/// - `AGENT_OWN_GROUP`: `1` where sessions share a container: the agent and
+///   what it runs get a control group of their own (SessionGroup), its share
+///   of the CPUs and `memoryLimit` held by the kernel; from 0.26.0;
 /// - `AGENT_TOKEN_FD` or `AGENT_TOKEN_FILE`: how the agent's token
 ///   (Job.token) is handed over, if its job had one: a descriptor the
 ///   wrapper inherits and reads to its end, or a 0600 file (on a tmpfs)
@@ -58,6 +61,8 @@ public struct WrapperOptions: Sendable, Equatable {
     public var oriProgram: String?
     /// Where `agy` (Antigravity's CLI) is.
     public var antigravityProgram: String?
+    /// Whether the session is to have a control group of its own (AGENT_OWN_GROUP).
+    public var ownGroup = false
     /// A resumed session's repositories (AGENT_JOB's `sources`), cloned
     /// under `sourcesDirectory` before it starts.
     public var sources: [AgentProtocol_V1_Source] = []
@@ -110,6 +115,7 @@ public struct WrapperOptions: Sendable, Equatable {
         oriProgram = Self.given(environment["AGENT_WRAPPER_ORI"])
         antigravityProgram = Self.given(environment["AGENT_WRAPPER_AGY"])
         sourcesDirectory = Self.given(environment["AGENT_SOURCES_DIR"])
+        ownGroup = environment["AGENT_OWN_GROUP"] == "1"
         token = Self.given(environment["AGENT_TOKEN"])
         tokenFile = Self.given(environment["AGENT_TOKEN_FILE"])
         if let fd = Self.given(environment["AGENT_TOKEN_FD"]) {

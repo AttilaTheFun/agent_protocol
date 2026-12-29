@@ -238,6 +238,20 @@ Protocol, version 1 (ACPClient), JSON-RPC a line on stdio:
 - then runs `claude --resume`.
 Nothing already there is overwritten.
 
+**A group of its own** (`AGENT_OWN_GROUP=1`, Linux, from 0.26.0), for a
+runner whose sessions share a container: the wrapper joins a control group,
+`session-<agent>`, before its harness starts, so the harness and all it runs
+(daemons too) share the CPUs evenly with the other sessions, and the kernel
+holds them to `memoryLimit` together, files in memory (`/dev/shm`) included.
+The first session moves the container's own processes into a group `main`.
+Past 95 % of the limit the wrapper stops the process that holds the most, its
+harness last; what the kernel ends before that is said too
+(`WrapperMessage.notice`): which process, how much it held, and the limit. It
+needs a writable `/sys/fs/cgroup` and no capability beyond a container's
+usual ones. Where no group can be made the session runs as it would have,
+and the log says why. It guards against accidents: a process of the same
+user can leave its group.
+
 **A fork or a branch** of a conversation (`AgentSpec.fork_session`, and
 `fork_at` for a branch; `--fork` and `--fork-at <id>`, or `forkSession` and
 `forkAt` in `AGENT_JOB`) resumes `resume_session_id` as a copy under a new

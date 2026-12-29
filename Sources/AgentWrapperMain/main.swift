@@ -55,6 +55,17 @@ let reports = options.dispatcherURL.flatMap {
 // Claude or Codex, started by Ori or not.
 let harness = HarnessLaunch.family(of: options.spec.harness).name
 
+// A group of the session's own, before anything is started in it. Without
+// one the session runs as it would have.
+var group: SessionGroup?
+if options.ownGroup {
+    do {
+        group = try SessionGroup.join(options.agent.uuid, limit: options.spec.memoryLimit)
+    } catch {
+        log("\(error)")
+    }
+}
+
 // A session moved here: its conversation and its repositories first (a
 // conversation only for Claude: Codex's isn't moved yet, so it resumes the
 // thread its own folder has).
@@ -108,7 +119,7 @@ do {
     let mcp = mcpServer.map { HarnessLaunch.MCP(command: HarnessLaunch.ownPath(), socket: $0.path) }
     let launch = try HarnessLaunch.for(options.spec, claudeProgram: options.claudeProgram, codexProgram: options.codexProgram,
                                        oriProgram: options.oriProgram, antigravityProgram: options.antigravityProgram, mcp: mcp)
-    core = AgentCore(agent: options.agent, spec: options.spec, launch: launch, approvals: relay, log: log)
+    core = AgentCore(agent: options.agent, spec: options.spec, launch: launch, approvals: relay, group: group, log: log)
     try await core.start()
 } catch {
     log("the harness can't start: \(error)")
