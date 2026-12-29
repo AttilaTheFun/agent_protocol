@@ -149,8 +149,9 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// server "visor" (`-c mcp_servers.visor.…`, nothing secret, and
     /// AGENT_MCP_SOCKET in its environment too). The model, the effort and
     /// a resumed thread are the thread's and its turns' (CodexClient), not
-    /// flags. Its sandbox is full access only when it acts in a container
-    /// (`contained`). `program` overrides where `codex` is (a test's
+    /// flags. When it acts, the servers given here are approved
+    /// (`codexApproves`). Its sandbox is full access only when it acts in a
+    /// container (`contained`). `program` overrides where `codex` is (a test's
     /// stand-in).
     public static func codex(_ spec: AgentProtocol_V1_AgentSpec, program: String? = nil, mcp: MCP? = nil,
                              contained: Bool = inContainer(),
@@ -162,9 +163,10 @@ public struct HarnessLaunch: Sendable, Equatable {
             arguments += ["-c", "mcp_servers.visor.command=\(toml(mcp.command))",
                           "-c", "mcp_servers.visor.args=[\(toml("mcp"))]",
                           "-c", "mcp_servers.visor.env={\(mcpSocketVariable)=\(toml(mcp.socket))}"]
+            if spec.skipPermissions { arguments += codexApproves("visor") }
             environment[mcpSocketVariable] = mcp.socket
         }
-        arguments += codexServers(spec.mcpServers)
+        arguments += codexServers(spec.mcpServers, approved: spec.skipPermissions)
         let settings = Codex(approvalPolicy: spec.skipPermissions ? "never" : "on-request",
                              sandbox: spec.skipPermissions && contained ? "danger-full-access" : "workspace-write")
         return HarnessLaunch(executable: executable, arguments: arguments, environment: environment, codex: settings)
@@ -218,8 +220,9 @@ public struct HarnessLaunch: Sendable, Equatable {
     /// entry names (`bearerTokenEnvVar`, Codex's `bearer_token_env_var`),
     /// so no token is on its command line. "visor" stays the wrapper's own;
     /// a name that isn't a plain TOML key, an entry with no `url`, or a
-    /// variable that isn't a plain name is left out.
-    static func codexServers(_ servers: [String: String]) -> [String] {
+    /// variable that isn't a plain name is left out. `approved` when the
+    /// agent acts (`codexApproves`).
+    static func codexServers(_ servers: [String: String], approved: Bool) -> [String] {
         let plain = { (word: String) in
             !word.isEmpty && word.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
         }
@@ -231,8 +234,18 @@ public struct HarnessLaunch: Sendable, Equatable {
             if let variable = object["bearerTokenEnvVar"] as? String, plain(variable), !variable.contains("-") {
                 arguments += ["-c", "mcp_servers.\(name).bearer_token_env_var=\(toml(variable))"]
             }
+            if approved { arguments += codexApproves(name) }
         }
         return arguments
+    }
+
+    /// The MCP server `name`'s tools run without asking. With the approval
+    /// policy "never", Codex in its own sandbox refuses each tool its server
+    /// doesn't mark read-only, having nobody to ask. Said only of the
+    /// servers the wrapper adds: those in the person's config.toml stay as
+    /// they set them.
+    private static func codexApproves(_ name: String) -> [String] {
+        ["-c", "mcp_servers.\(name).default_tools_approval_mode=\(toml("approve"))"]
     }
 
     /// Whether the wrapper runs in a container: said by whoever started it

@@ -5,5 +5,5 @@
 
 public enum WrapperVersion {
     /// The release this source is: MAJOR.MINOR.PATCH.
-    public static let current = "0.24.0"
+    public static let current = "0.25.0"
 }
