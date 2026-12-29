@@ -24,6 +24,10 @@ public actor AgentCore {
     /// says nothing of them).
     private var claudeGoals = ClaudeGoals(folder: ResumePreparation.claudeFolder())
     private var endedBecause: String?
+    /// Why the wrapper ends its harness itself: said as the agent's end.
+    private var unusableBecause: String?
+    /// Whether the conversation was refused for now, and said so in the log.
+    private var refusalLogged = false
     private var watchers: [UUID: AsyncStream<WrapperOutput>.Continuation] = [:]
     private var endWaiters: [CheckedContinuation<String, Never>] = []
     /// The built-in echo harness: no process, each message answered here.
@@ -274,7 +278,7 @@ public actor AgentCore {
             write(lines)
             return false
         }
-        if now.busy {
+        if now.busy || client?.isReady == false {
             waiting.append((id, text))
             now.queued = waiting.map(\.text)
             tell(.state(now))
@@ -521,6 +525,12 @@ public actor AgentCore {
         try? input.write(contentsOf: Data((ClaudeLine.userTurn(text) + "\n").utf8))
     }
 
+    /// The conversation asked for again, unless the agent has ended meanwhile.
+    private func openAgain() {
+        guard endedBecause == nil, let lines = client?.openAgain() else { return }
+        write(lines)
+    }
+
     /// Lines for the harness's stdin, in order.
     private func write(_ lines: [String]) {
         guard let input else { return }
@@ -754,6 +764,20 @@ public actor AgentCore {
             case .said(let words):
                 log(words)
                 tell(.notice(words))
+            case .ready:
+                if !now.busy, !waiting.isEmpty { beginWaiting() }
+            case .refusedForNow(let why, let pause):
+                if !refusalLogged { log("\(why): asking for it again until it's let go") }
+                refusalLogged = true
+                Task { [weak self] in
+                    try? await Task.sleep(for: pause)
+                    await self?.openAgain()
+                }
+            case .unusable(let why):
+                // What waits was never begun: its driver has it still, and gives it to the next agent.
+                log(why)
+                unusableBecause = why
+                Task { [weak self] in await self?.stop() }
             case .goalMet(let objective):
                 // The goal's card, met, as Claude's log gives it: a row of its own.
                 var row = AgentProtocol_V1_TranscriptEntry()
@@ -884,6 +908,11 @@ public actor AgentCore {
         codexThought = ""
         // Its end told even when a message waits: the next turn is a turn
         // of its own, which its driver hears begin.
+        beginWaiting()
+    }
+
+    /// Free: told so, and on to the next message waiting.
+    private func beginWaiting() {
         if !waiting.isEmpty { now.queued = waiting.dropFirst().map(\.text) }
         tell(.state(now))
         if !waiting.isEmpty {
@@ -927,7 +956,7 @@ public actor AgentCore {
     /// The harness's end, told: to its watchers and its waiters.
     private func told(status: Int32, saying words: String) {
         guard endedBecause == nil else { return }
-        let why = status == 0 ? "the harness ended" : "the harness ended with status \(status)" + words
+        let why = unusableBecause ?? (status == 0 ? "the harness ended" : "the harness ended with status \(status)" + words)
         endedBecause = why
         // The harness's approvals wait no longer.
         for id in clientAsks.values { approvals?.yield(.withdraw(id)) }

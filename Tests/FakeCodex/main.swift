@@ -16,6 +16,8 @@
 //
 // - `account` and `rateLimits`, optional: what `account/read` and
 //   `account/rateLimits/read` answer with (`{}` without);
+// - `refusals`, optional: how many times `thread/resume` is refused first,
+//   as a thread another process still writes; below 0, always, as one gone;
 // - `side`, optional: the lines a turn on a copy of the thread plays
 //   (`thread/fork` answers with `fork-<n>`, `$THREAD` that copy).
 //
@@ -30,6 +32,7 @@ struct FakeCodex {
     let log: FileHandle
     var thread: String
     var started = 0
+    var refused = 0
     var hanging: String?
     /// The copies of the thread `thread/fork` made, in order.
     var forks: [String] = []
@@ -100,6 +103,11 @@ struct FakeCodex {
         switch method {
         case "initialize":
             answer(id, ["userAgent": "fake-codex/0.169.0", "platformFamily": "unix", "platformOs": "linux"])
+        case "thread/resume" where refused < recording["refusals"] as? Int ?? 0:
+            refused += 1
+            say(["id": id, "error": ["code": -32603, "message": "thread \(params["threadId"] as? String ?? "") already has an active writer"]])
+        case "thread/resume" where recording["refusals"] as? Int ?? 0 < 0:
+            say(["id": id, "error": ["code": -32603, "message": "no rollout found"]])
         case "thread/start", "thread/resume":
             if method == "thread/resume", let resumed = params["threadId"] as? String { thread = resumed }
             var result = recording["thread"] as? [String: Any] ?? [:]

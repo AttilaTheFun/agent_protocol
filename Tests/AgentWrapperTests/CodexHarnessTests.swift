@@ -4,7 +4,7 @@
 // an interrupt, a message waiting for its turn, a resume, a compaction.
 
 import AgentProtocol
-import AgentWrapper
+@testable import AgentWrapper
 import XCTest
 
 final class CodexHarnessTests: XCTestCase {
@@ -63,8 +63,8 @@ final class CodexHarnessTests: XCTestCase {
     }
 
     func run(_ turns: [[String]], resume: String = "", skipPermissions: Bool = false, relay: MCPRelay? = nil,
-             account: String? = nil, rateLimits: String? = nil, side: [String]? = nil) async throws -> Run {
-        let recording = try FakeCodex.recording(turns: turns, account: account, rateLimits: rateLimits, side: side)
+             account: String? = nil, rateLimits: String? = nil, side: [String]? = nil, refusals: Int = 0) async throws -> Run {
+        let recording = try FakeCodex.recording(turns: turns, account: account, rateLimits: rateLimits, side: side, refusals: refusals)
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("fake-codex-\(UUID().uuidString.prefix(8)).log")
         var spec = AgentProtocol_V1_AgentSpec()
         spec.harness = "codex"
@@ -325,6 +325,53 @@ final class CodexHarnessTests: XCTestCase {
         XCTAssertTrue(try run.sent("thread/start").isEmpty)
         XCTAssertEqual((try run.sent("turn/start").first?["params"] as? [String: Any])?["threadId"] as? String, "thread-before")
         await run.core.stop(grace: .milliseconds(200))
+    }
+
+    /// The thread refused, as the Codex before it hasn't ended yet: asked
+    /// for again until it's given, what was sent meanwhile waiting, not
+    /// begun and lost.
+    func testARefusedThreadIsAskedForAgain() async throws {
+        let run = try await run([Self.turn], resume: "thread-before", refusals: 2)
+        let waits = await run.core.send(id: "m1", text: "go on")
+        XCTAssertTrue(waits)
+        let state = await run.core.state
+        XCTAssertFalse(state.busy, "no turn yet")
+        XCTAssertEqual(state.queued, ["go on"])
+        try await Self.until { (try? run.sent("turn/start").count) == 1 }
+        _ = await states(of: run)
+        XCTAssertEqual(try run.sent("thread/resume").count, 3)
+        XCTAssertEqual(try run.sent("turn/start").count, 1, "once")
+        let queued = await run.core.state.queued
+        XCTAssertEqual(queued, [])
+        await run.core.stop(grace: .milliseconds(200))
+    }
+
+    /// One refused for good ends the agent, saying why: what was sent never
+    /// began, so its driver gives it to the next.
+    func testAThreadRefusedForGoodEndsTheAgent() async throws {
+        var client = CodexClient(settings: .init(folder: "/w", approvalPolicy: "never", sandbox: "read-only", model: "", effort: ""))
+        _ = client.open(resume: "t-1")
+        func refusal(_ id: Int, _ why: String) -> String { #"{"id":\#(id),"error":{"code":-32603,"message":"\#(why)"}}"# }
+        for id in 0..<(CodexClient.refusalsAllowed - 1) {
+            let (events, lines) = client.take(refusal(2 + id, "thread t-1 already has an active writer"))
+            guard case .refusedForNow? = events.first, lines.isEmpty else { return XCTFail("\(id): \(events)") }
+            XCTAssertFalse(client.isReady)
+            XCTAssertEqual(client.openAgain().count, 1)
+        }
+        let last = client.take(refusal(1 + CodexClient.refusalsAllowed, "thread t-1 already has an active writer")).events
+        XCTAssertEqual(last, [.unusable("Codex could not resume the thread: thread t-1 already has an active writer")])
+
+        var gone = CodexClient(settings: client.settings)
+        _ = gone.open(resume: "t-2")
+        XCTAssertEqual(gone.take(refusal(2, "no rollout found")).events, [.unusable("Codex could not resume the thread: no rollout found")])
+
+        let run = try await run([Self.turn], resume: "thread-gone", refusals: -1)
+        await run.core.send(id: "m1", text: "go on")
+        let why = await run.core.ended()
+        XCTAssertEqual(why, "Codex could not resume the thread: no rollout found")
+        XCTAssertTrue(try run.sent("turn/start").isEmpty)
+        let rows = await run.core.entries
+        XCTAssertTrue(rows.isEmpty, "never begun")
     }
 
     /// `/compact` is Codex's request, no turn and no row; once compacted,

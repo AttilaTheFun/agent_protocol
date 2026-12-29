@@ -68,6 +68,13 @@ struct CodexClient: Sendable {
         case said(String)
         /// The thread's goal, met: its objective.
         case goalMet(String)
+        /// It takes turns now, having not (`isReady`).
+        case ready
+        /// Its conversation is refused for now: asked for again
+        /// (`openAgain`) after a pause.
+        case refusedForNow(String, again: Duration)
+        /// Its conversation can't be carried on, and why: the agent ends.
+        case unusable(String)
     }
 
     /// What a request of ours was, for its answer.
@@ -106,6 +113,15 @@ struct CodexClient: Sendable {
     /// it has (`turn/interrupt` names the turn).
     private var turnStarting = false
     private var interruptWhenStarted = false
+    /// Whether it takes turns: not while the thread it resumes hasn't been
+    /// given back, since a turn on a thread refused fails and is lost.
+    private(set) var isReady = true
+    /// How often the thread was refused as another process still writes it.
+    private var refusals = 0
+    /// A Codex on its way out holds its thread until it has ended: asked
+    /// for this often, a pause apart, before it's given up on.
+    static let refusalsAllowed = 30
+    static let refusalPause = Duration.seconds(1)
     /// The words of a turn asked for before the thread had its id.
     private var held: String?
     /// The account's limits as said so far (updates are sparse).
@@ -158,13 +174,20 @@ struct CodexClient: Sendable {
             if !at.isEmpty { params["lastTurnId"] = at }
             lines.append(request("thread/fork", params, as: .thread(resuming: false)))
         } else {
-            // Its turns go on it from now: the server takes requests in order.
             threadID = resume
-            params["threadId"] = resume
-            params["excludeTurns"] = true
-            lines.append(request("thread/resume", params, as: .thread(resuming: true)))
+            isReady = false
+            lines += openAgain()
         }
         return lines
+    }
+
+    /// The thread it resumes asked for (again).
+    mutating func openAgain() -> [String] {
+        guard let threadID, !isReady else { return [] }
+        var params = threadParams()
+        params["threadId"] = threadID
+        params["excludeTurns"] = true
+        return [request("thread/resume", params, as: .thread(resuming: true))]
     }
 
     /// A turn of `text`: now, or once the thread has its id.
@@ -195,7 +218,7 @@ struct CodexClient: Sendable {
     /// CodexAppServerProcess+Commands). A goal is set as the user's (Codex
     /// takes a change from anyone else as no authority of the user's).
     mutating func command(_ command: CodexCommand) -> (lines: [String], notice: String?) {
-        guard let threadID else { return ([], "Codex's thread isn't ready yet: send the command again in a moment.") }
+        guard let threadID, isReady else { return ([], "Codex's thread isn't ready yet: send the command again in a moment.") }
         func goal(_ change: [String: String]) -> [String] {
             var params: [String: Any] = ["threadId": threadID, "origin": "user"]
             for (key, value) in change { params[key] = value }
@@ -391,7 +414,7 @@ struct CodexClient: Sendable {
     /// the answer; the session's thread isn't touched. The lines to write,
     /// or why it can't be asked.
     mutating func askSide(id: String, question: String, earlier: [(question: String, answer: String)]) -> (lines: [String], failure: String?) {
-        guard let threadID else { return ([], "Nothing to ask about yet: the conversation hasn't begun.") }
+        guard let threadID, isReady else { return ([], "Nothing to ask about yet: the conversation hasn't begun.") }
         var params = threadParams()
         params["threadId"] = threadID
         params["ephemeral"] = true
@@ -436,7 +459,17 @@ struct CodexClient: Sendable {
         case .thread(let resuming):
             if let model, !model.isEmpty { events.append(.model(model)) }
             if resuming {
-                if let error { events.append(.notice("Codex could not resume the thread: \(error)")) }
+                if let error {
+                    refusals += 1
+                    if error.contains("active writer"), refusals < Self.refusalsAllowed {
+                        events.append(.refusedForNow("Codex: \(error)", again: Self.refusalPause))
+                    } else {
+                        events.append(.unusable("Codex could not resume the thread: \(error)"))
+                    }
+                    return
+                }
+                isReady = true
+                events.append(.ready)
                 lines += accountReads()
                 return
             }
