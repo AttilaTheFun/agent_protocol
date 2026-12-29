@@ -33,6 +33,7 @@ public struct DriverLink: Sendable {
     let relay: MCPRelay?
     let claudeFolder: URL
     let log: @Sendable (String) -> Void
+    private let phase = DriverLinkPhase()
 
     /// Nil for an address that isn't `http://host:port` or `unix:///path`
     /// (DriverAddress).
@@ -50,25 +51,35 @@ public struct DriverLink: Sendable {
     }
 
     /// Connected, and again after each drop (1 s, doubling to 30 s
-    /// between tries), until the agent ends.
+    /// between tries), until the agent ends. One that ended before the
+    /// first connection is still told of: why it did is known to nobody else.
     public func run() async {
+        defer { phase.now = .closed }
         var pause: Duration = .seconds(1)
         while !Task.isCancelled {
-            let ended = await core.attach().ended
-            if ended != nil { return }
+            if phase.now != .neverOpen, await core.attach().ended != nil { return }
             do {
                 try await connectOnce()
                 pause = .seconds(1)
             } catch {
                 log("driver \(address): \(error)")
             }
-            if await core.attach().ended != nil { return }
+            if phase.now != .neverOpen, await core.attach().ended != nil { return }
             try? await Task.sleep(for: pause)
             pause = min(pause * 2, .seconds(30))
         }
     }
 
+    /// Waits until the agent's end has gone to the driver, for the program
+    /// to exit after it: `limit` at most, and not at all for a driver that
+    /// has closed the line.
+    public func endTold(within limit: Duration) async {
+        let until = ContinuousClock.now + limit
+        while phase.now != .closed, ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
     private func connectOnce() async throws {
+        defer { if phase.now == .open { phase.now = .closed } }
         let transport = try HTTP2ClientTransport.Posix(target: address.target, transportSecurity: .plaintext)
         let core = self.core
         let hello = await helloMessage()
@@ -82,6 +93,7 @@ public struct DriverLink: Sendable {
                 var first = hello
                 first.sessionID = sessionID
                 try await writer.write(.with { $0.hello = first })
+                link.phase.now = .open
                 // The pictures its rows name, each once, before the first
                 // row naming it; the rows in messages of about 1 MiB.
                 var sent = Set<String>()

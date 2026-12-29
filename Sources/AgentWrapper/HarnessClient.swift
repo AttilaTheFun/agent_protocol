@@ -11,6 +11,11 @@ protocol HarnessClient: Sendable {
     /// The first lines: a session of its own, or `resume`'s, or a copy of
     /// that one (`fork`), up to `at` for a branch.
     mutating func open(resume: String, fork: Bool, at: String) -> [String]
+    /// Whether it takes turns now: one that doesn't says when it does
+    /// (Event.ready), and what is sent until then waits.
+    var isReady: Bool { get }
+    /// The conversation asked for again, one refused for now.
+    mutating func openAgain() -> [String]
     mutating func turn(_ text: String) -> [String]
     mutating func interrupt() -> [String]
     /// A slash command the harness takes as a request rather than as words
@@ -21,6 +26,11 @@ protocol HarnessClient: Sendable {
     mutating func answer(_ id: String, _ decision: MCPRelay.Decision) -> [String]
     mutating func askSide(id: String, question: String, earlier: [(question: String, answer: String)]) -> (lines: [String], failure: String?)
     mutating func take(_ line: String) -> (events: [Event], lines: [String])
+}
+
+extension HarnessClient {
+    var isReady: Bool { true }
+    mutating func openAgain() -> [String] { [] }
 }
 
 extension CodexClient: HarnessClient {

@@ -126,12 +126,14 @@ let signals = [SIGTERM, SIGINT].map { number in
     return source
 }
 
+var driverLink: DriverLink?
 if let url = options.driverURL {
     guard let link = DriverLink(url: url, core: core, hostName: ProcessInfo.processInfo.hostName, token: token, relay: relay, log: log) else {
         log("AGENT_DRIVER_URL isn't http://host:port or unix:///path: \(url)")
         finish(2)
     }
     Task { await link.run() }
+    driverLink = link
     log("driver \(link.address)")
 }
 
@@ -152,6 +154,7 @@ if let reports {
 let why = await core.ended()
 for source in signals { source.cancel() }
 log("agent ended: \(why)")
+await driverLink?.endTold(within: .seconds(3))
 guard let reports else { finish(0) }
 let last = await core.entries.last { $0.role == .assistant && !$0.text.isEmpty }?.text ?? ""
 do {
