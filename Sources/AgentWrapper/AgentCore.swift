@@ -52,6 +52,13 @@ public actor AgentCore {
     private var sideQuestions: [String: String] = [:]
     /// The memory guard (MemoryGuard): its limit, and what it last told.
     private var memoryGuard: MemoryGuard
+    /// The session's own group, if it has one, what the kernel ended in it,
+    /// and how many of those are told.
+    private let group: SessionGroup?
+    private let kernelKills: KernelKills?
+    private var killsTold: UInt64
+    /// A new limit the group holds too much for yet.
+    private var lowerLimit: UInt64?
     /// How often the harness and what it runs are weighed.
     private let memoryInterval: Duration
     /// Whether the turn under way was interrupted: its end (Claude's
@@ -138,11 +145,14 @@ public actor AgentCore {
     /// over its app server): the relay that asks Claude's of the driver.
     /// With none, they are declined.
     public init(agent: AgentProtocol_V1_AgentID, spec: AgentProtocol_V1_AgentSpec, launch: HarnessLaunch, approvals relay: MCPRelay? = nil,
-                memoryInterval: Duration = .seconds(5), log: @escaping @Sendable (String) -> Void = { _ in }) {
+                memoryInterval: Duration = .seconds(5), group: SessionGroup? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.agent = agent
         self.spec = spec
         memoryGuard = MemoryGuard(limit: spec.memoryLimit)
         self.memoryInterval = memoryInterval
+        self.group = group
+        kernelKills = group.map { KernelKills(group: $0.name) }
+        killsTold = group?.kills ?? 0
         effort = spec.effort
         self.launch = launch
         self.log = log
@@ -338,7 +348,17 @@ public actor AgentCore {
     /// then made to. Whether to weigh again (the harness still runs).
     private func guardMemory(of pid: Int32) -> Bool {
         guard endedBecause == nil, let process, process.isRunning, process.processIdentifier == pid else { return false }
-        let (total, step) = memoryGuard.weigh(ProcessTree(root: pid), root: pid)
+        tellKills()
+        let tree: ProcessTree
+        if let group {
+            let kept = ProcessTree.harness(pid, program: HarnessLaunch.program(of: spec.harness)).union([getpid()])
+            group.offerFirst(but: kept)
+            tree = ProcessTree(group: group, kept: kept)
+            if let lower = lowerLimit, tree.memory <= lower { hold(group, to: lower) }
+        } else {
+            tree = ProcessTree(root: pid)
+        }
+        let (total, step) = memoryGuard.weigh(tree, root: pid)
         if let total, now.memory != total {
             now.memory = total
             tell(.state(now))
@@ -356,9 +376,34 @@ public actor AgentCore {
         return true
     }
 
+    /// What the kernel ended in the group since the last look, said: which,
+    /// and why.
+    private func tellKills() {
+        guard let group, let kernelKills else { return }
+        let count = group.kills
+        guard count > killsTold else { return }
+        killsTold = count
+        let kills = kernelKills.new(), files = group.memory?.files ?? 0
+        for kill in kills.isEmpty ? [nil] : kills.map(Optional.some) {
+            let notice = memoryGuard.notice(of: kill, files: files)
+            log(notice)
+            tell(.notice(notice))
+        }
+    }
+
+    private func hold(_ group: SessionGroup, to bytes: UInt64) {
+        lowerLimit = nil
+        do { try group.hold(to: bytes) } catch { log("\(error)") }
+    }
+
     /// A new memory limit, in place of its spec's (DriverMessage.memory_limit).
     public func setMemoryLimit(_ bytes: UInt64) {
         memoryGuard.limit = bytes
+        if let group {
+            // Below what it holds, the kernel would end something at once: the
+            // guard asks first, and the kernel holds it once it fits.
+            if bytes > 0, let held = group.memory?.total, held > bytes { lowerLimit = bytes } else { hold(group, to: bytes) }
+        }
         log("the memory limit is \(bytes == 0 ? "none" : MemoryGuard.gigabytes(bytes)) from now")
     }
 
@@ -959,6 +1004,8 @@ public actor AgentCore {
     /// `words`: how it failed (LastWords), where it did.
     private func harnessEnded(status: Int32, saying words: String) {
         guard endedBecause == nil, !awaitingReturn else { return }
+        // Ended for memory, perhaps.
+        tellKills()
         if let handingBack {
             // A hand-back: the conversation returned first, then the end.
             self.handingBack = nil

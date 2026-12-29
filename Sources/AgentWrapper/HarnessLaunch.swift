@@ -276,6 +276,12 @@ public struct HarnessLaunch: Sendable, Equatable {
         }
     }
 
+    /// The name of the program of the harness `harness`, as its process has it.
+    static func program(of harness: String) -> String {
+        let name = family(of: harness).name
+        return name == "antigravity" ? "agy" : name
+    }
+
     /// `launch` (Claude's or Codex's) started by Ori instead: `ori claude --
     /// <its arguments>`. Ori finds the program on PATH, so the folder of the
     /// one `launch` found goes first there, and becomes it (no process
