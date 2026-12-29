@@ -24,6 +24,9 @@ public actor AgentCore {
     /// says nothing of them).
     private var claudeGoals = ClaudeGoals(folder: ResumePreparation.claudeFolder())
     private var endedBecause: String?
+    /// Whether its harness was asked to end: no message begins from then
+    /// on, even as the turn under way ends. The harness would never do it.
+    private var stopping = false
     /// Why the wrapper ends its harness itself: said as the agent's end.
     private var unusableBecause: String?
     /// Whether the conversation was refused for now, and said so in the log.
@@ -278,7 +281,7 @@ public actor AgentCore {
             write(lines)
             return false
         }
-        if now.busy || client?.isReady == false {
+        if now.busy || stopping || client?.isReady == false {
             waiting.append((id, text))
             now.queued = waiting.map(\.text)
             tell(.state(now))
@@ -447,6 +450,7 @@ public actor AgentCore {
             return
         }
         guard let process, process.isRunning else { return }
+        stopping = true
         try? input?.close()
         process.terminate()
         try? await Task.sleep(for: grace)
@@ -913,9 +917,10 @@ public actor AgentCore {
 
     /// Free: told so, and on to the next message waiting.
     private func beginWaiting() {
-        if !waiting.isEmpty { now.queued = waiting.dropFirst().map(\.text) }
+        let begins = !waiting.isEmpty && !stopping
+        if begins { now.queued = waiting.dropFirst().map(\.text) }
         tell(.state(now))
-        if !waiting.isEmpty {
+        if begins {
             let next = waiting.removeFirst()
             begin(id: next.id, text: next.text)
         }
