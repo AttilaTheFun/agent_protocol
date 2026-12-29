@@ -14,6 +14,11 @@ import Foundation
 public enum ClaudeLine: Sendable, Equatable {
     /// The session began (or resumed): its id and model.
     case started(sessionID: String, model: String)
+    /// The model that wrote a message of the agent's own: another than its
+    /// init said when Claude Code fell back in the turn. Never a
+    /// subagent's, nor "<synthetic>", the mark on what Claude Code writes
+    /// itself.
+    case answered(model: String)
     /// Words the agent wrote: a row of the message `message` (the wrapper
     /// numbers its blocks).
     case text(message: String, text: String)
@@ -102,7 +107,9 @@ public enum ClaudeLine: Sendable, Equatable {
             let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
             let own = (object["parent_tool_use_id"] as? String ?? "").isEmpty
             let measured: [ClaudeLine] = tokens > 0 && own ? [.context(used: tokens)] : []
-            return measured + content.enumerated().compactMap { index, block in
+            let model = message["model"] as? String ?? ""
+            let answered: [ClaudeLine] = own && !model.isEmpty && !model.hasPrefix("<") ? [.answered(model: model)] : []
+            return answered + measured + content.enumerated().compactMap { index, block in
                 switch block["type"] as? String {
                 case "text":
                     guard own, let text = block["text"] as? String, !text.isEmpty else { return nil }
