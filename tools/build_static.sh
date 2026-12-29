@@ -41,12 +41,16 @@ for pair in aarch64:arm64 x86_64:amd64; do
     name="agent-wrapper-linux-${pair##*:}"
     libcxx="$(find "$sdks" -path "*musl*/$triple/usr/lib/libc++.a" | head -1)"
     [ -n "$libcxx" ] || { echo "$me: no libc++.a for $triple in the SDK" >&2; exit 1; }
+    # Its headers named too: clang takes those beside itself first (Ubuntu's
+    # libc++-dev puts some there), which don't know musl.
+    headers="$(dirname "$(dirname "$libcxx")")/include/c++/v1"
+    [ -f "$headers/locale" ] || { echo "$me: no C++ headers for $triple in the SDK" >&2; exit 1; }
     shim="$work/agent-wrapper-libstdcxx-$triple"
     mkdir -p "$shim"
     ln -sf "$libcxx" "$shim/libstdc++.a"
     scratch="$work/agent-wrapper-static-$triple"
     swift build -c release --product agent-wrapper --swift-sdks-path "$sdks" --swift-sdk "$triple-swift-linux-musl" \
-        --scratch-path "$scratch" -Xcxx -stdlib=libc++ -Xlinker -L"$shim" \
+        --scratch-path "$scratch" -Xcxx -stdlib=libc++ -Xcxx -nostdinc++ -Xcxx -isystem -Xcxx "$headers" -Xlinker -L"$shim" \
         -Xswiftc -use-ld=lld -Xlinker -lc++abi -Xlinker -lunwind -Xlinker --strip-all \
         -Xswiftc -Xclang-linker -Xswiftc --rtlib=compiler-rt -Xswiftc -Xclang-linker -Xswiftc --unwindlib=libunwind
     built="$(find "$scratch" -path "*Release-staticlinux-$triple*" -name agent-wrapper -type f | head -1)"
@@ -54,6 +58,14 @@ for pair in aarch64:arm64 x86_64:amd64; do
     # Static: nothing to load, no interpreter.
     if readelf -d "$built" | grep -q NEEDED || readelf -l "$built" | grep -q INTERP; then
         echo "$me: $name is not static" >&2
+        exit 1
+    fi
+    # No part of it both writable and executable, as GNU ld makes of Swift's
+    # metadata beside the code; lld keeps them apart.
+    segments="$(readelf -lW "$built")" && grep -q "^ *LOAD " <<< "$segments" \
+        || { echo "$me: readelf read no segments of $name" >&2; exit 1; }
+    if grep -E "^ *(LOAD|GNU_STACK) .* RWE " <<< "$segments" >&2; then
+        echo "$me: $name has memory both writable and executable" >&2
         exit 1
     fi
     cp "$built" "$out/$name"
