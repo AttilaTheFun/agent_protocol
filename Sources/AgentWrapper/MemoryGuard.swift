@@ -46,6 +46,20 @@ struct ProcessTree: Sendable {
         self.init(root: root, table: Self.table())
     }
 
+    /// The harness: the process started, `root`, and where that only starts
+    /// the real one and stays (a script, a session's own process), those it
+    /// started that run the harness's `program`, one from the other.
+    static func harness(_ root: Int32, program: String) -> Set<Int32> { harness(root, program: program, table: table()) }
+
+    static func harness(_ root: Int32, program: String, table: [(pid: Int32, parent: Int32, member: Member)]) -> Set<Int32> {
+        var harness: Set<Int32> = [root]
+        while true {
+            let more = table.filter { $0.member.name == program && harness.contains($0.parent) && !harness.contains($0.pid) }
+            if more.isEmpty { return harness }
+            harness.formUnion(more.map(\.pid))
+        }
+    }
+
     /// Every process there is.
     private static func table() -> [(pid: Int32, parent: Int32, member: Member)] {
         var table = [agent_process](repeating: agent_process(), count: 8192)
@@ -120,7 +134,7 @@ struct MemoryGuard: Sendable {
             return (tell, now.timeIntervalSince(asked) > 5 ? .kill(pid: largest.pid) : nil)
         }
         stopping[largest.pid] = now
-        let which = largest.pid == root ? "the agent itself" : "\(largest.name) (process \(largest.pid))"
+        let which = largest.pid == root || tree.kept.contains(largest.pid) ? "the agent itself" : "\(largest.name) (process \(largest.pid))"
         if let counted = tree.counted {
             return (tell, .stop(pid: largest.pid, notice: "Visor stopped \(which), which was using \(Self.gigabytes(largest.memory)): "
                     + "this session's agent and what it runs were using \(Self.gigabytes(total)) of the \(Self.gigabytes(limit)) the session may use."

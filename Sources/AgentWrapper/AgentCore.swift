@@ -57,6 +57,8 @@ public actor AgentCore {
     private let group: SessionGroup?
     private let kernelKills: KernelKills?
     private var killsTold: UInt64
+    /// A new limit the group holds too much for yet.
+    private var lowerLimit: UInt64?
     /// How often the harness and what it runs are weighed.
     private let memoryInterval: Duration
     /// Whether the turn under way was interrupted: its end (Claude's
@@ -347,9 +349,16 @@ public actor AgentCore {
     private func guardMemory(of pid: Int32) -> Bool {
         guard endedBecause == nil, let process, process.isRunning, process.processIdentifier == pid else { return false }
         tellKills()
-        let kept: Set<Int32> = [pid, getpid()]
-        group?.offerFirst(but: kept)
-        let (total, step) = memoryGuard.weigh(group.map { ProcessTree(group: $0, kept: kept) } ?? ProcessTree(root: pid), root: pid)
+        let tree: ProcessTree
+        if let group {
+            let kept = ProcessTree.harness(pid, program: HarnessLaunch.program(of: spec.harness)).union([getpid()])
+            group.offerFirst(but: kept)
+            tree = ProcessTree(group: group, kept: kept)
+            if let lower = lowerLimit, tree.memory <= lower { hold(group, to: lower) }
+        } else {
+            tree = ProcessTree(root: pid)
+        }
+        let (total, step) = memoryGuard.weigh(tree, root: pid)
         if let total, now.memory != total {
             now.memory = total
             tell(.state(now))
@@ -382,11 +391,18 @@ public actor AgentCore {
         }
     }
 
+    private func hold(_ group: SessionGroup, to bytes: UInt64) {
+        lowerLimit = nil
+        do { try group.hold(to: bytes) } catch { log("\(error)") }
+    }
+
     /// A new memory limit, in place of its spec's (DriverMessage.memory_limit).
     public func setMemoryLimit(_ bytes: UInt64) {
         memoryGuard.limit = bytes
         if let group {
-            do { try group.hold(to: bytes) } catch { log("\(error)") }
+            // Below what it holds, the kernel would end something at once: the
+            // guard asks first, and the kernel holds it once it fits.
+            if bytes > 0, let held = group.memory?.total, held > bytes { lowerLimit = bytes } else { hold(group, to: bytes) }
         }
         log("the memory limit is \(bytes == 0 ? "none" : MemoryGuard.gigabytes(bytes)) from now")
     }

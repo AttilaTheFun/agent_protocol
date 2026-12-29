@@ -43,6 +43,25 @@ final class SessionGroupTests: XCTestCase {
         guard case .stop(10, _) = step([wrapper, member(10, "claude", 900), member(12, "sh", 2)], 960) else { return XCTFail("the harness, when it is what holds the memory") }
     }
 
+    /// The real harness is kept where another process starts it and stays:
+    /// not what the harness runs, nor one of its name that a command started.
+    func testTheWholeOfTheHarnessIsKept() {
+        func entry(_ pid: Int32, _ parent: Int32, _ name: String) -> (pid: Int32, parent: Int32, member: ProcessTree.Member) {
+            (pid, parent, .init(pid: pid, name: name, memory: Self.mb))
+        }
+        let table = [entry(12, 11, "codex"), entry(10, 1, "node"), entry(11, 10, "codex"), entry(13, 11, "bash"), entry(14, 13, "codex"),
+                     entry(15, 10, "java"), entry(20, 1, "codex")]
+        XCTAssertEqual(ProcessTree.harness(10, program: "codex", table: table), [10, 11, 12])
+        XCTAssertEqual(ProcessTree.harness(10, program: "claude", table: table), [10], "as it is")
+        XCTAssertEqual(["", "claude", "ori-claude", "codex", "ori-codex", "antigravity"].map(HarnessLaunch.program(of:)),
+                       ["claude", "claude", "claude", "codex", "codex", "agy"])
+        // The harness's own process, not the one that started it, is what holds the memory.
+        var guarding = MemoryGuard(limit: 1000 * Self.mb)
+        let members: [ProcessTree.Member] = [.init(pid: 10, name: "node", memory: 40 * Self.mb), .init(pid: 11, name: "codex", memory: 900 * Self.mb)]
+        guard case .stop(11, let words)? = guarding.weigh(ProcessTree(members: members, counted: (980 * Self.mb, 0), kept: [10, 11]), root: 10).step else { return XCTFail() }
+        XCTAssertTrue(words.hasPrefix("Visor stopped the agent itself, "), words)
+    }
+
     func testWhatIsSaidOfAKill() {
         let guarding = MemoryGuard(limit: 24 << 30)
         XCTAssertEqual(guarding.notice(of: .init(name: "java", memory: 20 << 30, ownLimit: true), files: 0),

@@ -250,7 +250,10 @@ harness last; what the kernel ends before that is said too
 needs a writable `/sys/fs/cgroup` and no capability beyond a container's
 usual ones. Where no group can be made the session runs as it would have,
 and the log says why. It guards against accidents: a process of the same
-user can leave its group.
+user can leave its group. What a session's agent leaves running stays in the
+group: it counts when the agent starts again, and is named like anything else
+when it is ended. A limit set below what the session holds is held by the
+wrapper's asking first, and by the kernel once the session fits in it.
 
 **A fork or a branch** of a conversation (`AgentSpec.fork_session`, and
 `fork_at` for a branch; `--fork` and `--fork-at <id>`, or `forkSession` and
