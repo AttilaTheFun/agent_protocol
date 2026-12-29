@@ -1,5 +1,5 @@
 // A session's own control group (Linux, cgroup v2), for a runner whose
-// sessions share one container (AGENT_OWN_GROUP=1): the wrapper puts itself
+// sessions share one container (AGENT_OWN_GROUP): the wrapper puts itself
 // in it before the harness starts, so the harness and all it runs, daemons
 // that leave its process tree too, share the CPUs evenly with the other
 // sessions' (a session alone still has them all), and are held to the
@@ -38,14 +38,17 @@ public struct SessionGroup: Sendable {
     /// The memory `main` keeps when the container runs short.
     static let mainKeeps: UInt64 = 1 << 30
 
-    /// Its folder's name: a session's again when its agent starts again.
+    /// Its folder's name: the same when the session's agent starts again, so
+    /// that what its last one left running counts still.
     let name: String
     let folder: String
 
     /// This process, and all it starts from now on, in the group of session
     /// `id`, held to `limit` bytes (0: no limit).
     public static func join(_ id: String, limit: UInt64, root: String = "/sys/fs/cgroup") throws(Problem) -> SessionGroup {
-        guard UUID(uuidString: id) != nil else { throw .unavailable("its id isn't a UUID") }
+        guard (1...64).contains(id.utf8.count), id.utf8.allSatisfy({ $0 == 45 || (48...57).contains($0) || (97...122).contains($0 | 32) }) else {
+            throw .unavailable("“\(id.prefix(64))” can't name one: letters, digits and hyphens can")
+        }
         // The machine's own root group has no type: that one isn't ours to divide.
         guard let controllers = read(root, "cgroup.controllers"), read(root, "cgroup.type") != nil else {
             throw .unavailable("no control groups of a container's at \(root)")
@@ -58,7 +61,7 @@ public struct SessionGroup: Sendable {
             guard errno == EINTR else { throw .unavailable("\(root): \(why())") }
         }
         try divide(root)
-        let group = SessionGroup(name: prefix + id.lowercased(), folder: root + "/" + prefix + id.lowercased())
+        let group = SessionGroup(name: prefix + id, folder: root + "/" + prefix + id)
         try sweep(root, but: group.name)
         try make(group.folder)
         try group.hold(to: limit)

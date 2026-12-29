@@ -238,9 +238,9 @@ Protocol, version 1 (ACPClient), JSON-RPC a line on stdio:
 - then runs `claude --resume`.
 Nothing already there is overwritten.
 
-**A group of its own** (`AGENT_OWN_GROUP=1`, Linux, from 0.26.0), for a
+**A group of its own** (`AGENT_OWN_GROUP=<session>`, Linux, from 0.26.0), for a
 runner whose sessions share a container: the wrapper joins a control group,
-`session-<agent>`, before its harness starts, so the harness and all it runs
+`session-<session>`, before its harness starts, so the harness and all it runs
 (daemons too) share the CPUs evenly with the other sessions, and the kernel
 holds them to `memoryLimit` together, files in memory (`/dev/shm`) included.
 The first session moves the container's own processes into a group `main`.

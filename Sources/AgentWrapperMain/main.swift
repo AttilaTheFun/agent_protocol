@@ -58,9 +58,9 @@ let harness = HarnessLaunch.family(of: options.spec.harness).name
 // A group of the session's own, before anything is started in it. Without
 // one the session runs as it would have.
 var group: SessionGroup?
-if options.ownGroup {
+if let session = options.ownGroup {
     do {
-        group = try SessionGroup.join(options.agent.uuid, limit: options.spec.memoryLimit)
+        group = try SessionGroup.join(session, limit: options.spec.memoryLimit)
     } catch {
         log("\(error)")
     }

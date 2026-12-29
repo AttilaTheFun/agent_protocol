@@ -1,6 +1,6 @@
 // A session's own control group (SessionGroup), what the kernel ended in it
-// (KernelKills) and what the session is told. In a container whose groups may
-// be changed (AGENT_GROUP_TESTS=1: a throwaway one), for real too.
+// (KernelKills) and what the session is told. The groups themselves need a
+// container of the test's own: tried by hand, with the capabilities agents have.
 
 @testable import AgentWrapper
 import AgentProtocol
@@ -63,9 +63,11 @@ final class SessionGroupTests: XCTestCase {
         // The machine's own root: controllers, but no type.
         try "cpu memory\n".write(to: folder.appendingPathComponent("cgroup.controllers"), atomically: false, encoding: .utf8)
         XCTAssertThrowsError(try SessionGroup.join(id, limit: 0, root: folder.path))
-        XCTAssertThrowsError(try SessionGroup.join("../x", limit: 0, root: folder.path))
+        for name in ["../x", "", "a b", "a.b", String(repeating: "a", count: 65)] {
+            XCTAssertThrowsError(try SessionGroup.join(name, limit: 0, root: folder.path)) { XCTAssertTrue("\($0)".contains("can't name one"), "\($0)") }
+        }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["cgroup.controllers"])
-        XCTAssertTrue(try WrapperOptions(arguments: [], environment: ["AGENT_ID": "\(id)@http://d", "AGENT_OWN_GROUP": "1"]).ownGroup)
-        XCTAssertFalse(try WrapperOptions(arguments: [], environment: ["AGENT_ID": "\(id)@http://d"]).ownGroup)
+        XCTAssertEqual(try WrapperOptions(arguments: [], environment: ["AGENT_ID": "\(id)@http://d", "AGENT_OWN_GROUP": "a1"]).ownGroup, "a1")
+        XCTAssertNil(try WrapperOptions(arguments: [], environment: ["AGENT_ID": "\(id)@http://d"]).ownGroup)
     }
 }
