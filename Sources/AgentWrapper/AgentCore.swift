@@ -655,7 +655,10 @@ public actor AgentCore {
                 now.contextUsed = Int64(used)
                 now.contextCompacted = 0
                 tell(.state(now))
+            case .compacting(let on):
+                compacting(on)
             case .compacted(let before, let after):
+                compacting(false)
                 if let after, after > 0 {
                     // Its size now, as Claude Code says it.
                     now.contextUsed = Int64(after)
@@ -804,7 +807,10 @@ public actor AgentCore {
                 if window > 0 { now.contextLimit = window }
                 now.contextCompacted = 0
                 tell(.state(now))
+            case .compacting:
+                compacting(true)
             case .compacted:
+                compacting(false)
                 // Codex says no size after: the last reading is the
                 // context as it was, until the next request's.
                 guard now.contextUsed > 0 else { break }
@@ -900,6 +906,16 @@ public actor AgentCore {
         tell(.state(now))
     }
 
+    /// The context being compacted from now, or no longer: told, and
+    /// logged with how long it took, since nothing else comes meanwhile.
+    private func compacting(_ on: Bool) {
+        guard on != (now.compactingSince > 0) else { return }
+        let time = Int64(Date().timeIntervalSince1970 * 1000)
+        log(on ? "compacting the context" : "compacting ended after \(max(0, time - now.compactingSince) / 1000) s")
+        now.compactingSince = on ? time : 0
+        tell(.state(now))
+    }
+
     /// A tool's call under way: started once, by its id, whether its block
     /// began or its whole message came first; the whole message's label
     /// (`label`, nil for a block's start, which knows only its name)
@@ -958,6 +974,7 @@ public actor AgentCore {
             // expired: "Please run /login"), before the state ending it.
             tell(.failure(error))
         }
+        compacting(false)
         interrupted = false
         now.busy = false
         now.thinking = false

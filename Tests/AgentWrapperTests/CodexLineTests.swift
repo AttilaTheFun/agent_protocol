@@ -48,6 +48,7 @@ final class CodexLineTests: XCTestCase {
                        [.tokens(used: 500, limit: 272_000)])
         XCTAssertEqual(read(#"{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"totalTokens":0},"total":{"totalTokens":0}}}}"#), [])
         XCTAssertEqual(read(#"{"method":"thread/compacted","params":{"threadId":"t","turnId":"u"}}"#), [.compacted])
+        XCTAssertEqual(read(#"{"method":"item/started","params":{"item":{"type":"contextCompaction","id":"k"}}}"#), [.compacting])
         XCTAssertEqual(read(#"{"method":"item/completed","params":{"item":{"type":"contextCompaction","id":"k"}}}"#),
                        [.compacted, .itemCompleted(id: "k", reasoning: false)])
     }

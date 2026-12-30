@@ -34,6 +34,9 @@ public enum ClaudeLine: Sendable, Equatable {
     /// A compaction finished: the tokens the context held before, and
     /// after when Claude Code says (`post_tokens`).
     case compacted(before: Int, after: Int?)
+    /// It compacts its context from now (true), or no longer does, however
+    /// that ended (a `status` line).
+    case compacting(Bool)
     /// A tool call began: its row's message (nil for a subagent's call,
     /// which has none) and its input.
     case toolStarted(id: String, name: String, label: String, message: String?, input: TranscriptDetail.Input)
@@ -90,6 +93,9 @@ public enum ClaudeLine: Sendable, Equatable {
                 let metadata = object["compact_metadata"] as? [String: Any] ?? [:]
                 return [.compacted(before: metadata["pre_tokens"] as? Int ?? 0, after: metadata["post_tokens"] as? Int)]
             }
+            // {"type":"system","subtype":"status","status":"compacting"}, then "status":null with a "compact_result", or
+            // "requesting" before a request.
+            if object["subtype"] as? String == "status" { return [.compacting(object["status"] as? String == "compacting")] }
             guard object["subtype"] as? String == "init", let session = object["session_id"] as? String else { return [] }
             let account = (object["apiKeySource"] as? String).map { AccountUsage.claudePlan(apiKeySource: $0) }
             return [.started(sessionID: session, model: object["model"] as? String ?? "")]

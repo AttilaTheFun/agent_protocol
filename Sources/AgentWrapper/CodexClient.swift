@@ -48,6 +48,9 @@ struct CodexClient: Sendable {
         case turnEnded(error: String?, interrupted: Bool)
         case context(used: Int, limit: Int?)
         case compacted
+        /// It compacts its context from now, until `compacted` or its
+        /// turn's end.
+        case compacting
         /// How the account is paid for.
         case account(plan: String, subscription: Bool)
         /// The account's limits, each update laid over those before.
@@ -401,6 +404,8 @@ struct CodexClient: Sendable {
                 if ours { events.append(.spent(total)) }
             case .compacted:
                 events.append(.compacted)
+            case .compacting:
+                events.append(.compacting)
             case .failure(let message):
                 events.append(.notice("Codex: \(message)"))
             }

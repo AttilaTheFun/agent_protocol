@@ -204,6 +204,10 @@ message EphemeralState {
   // as the wrapper's memory guard last weighed it (told when it changes by
   // more than a little). 0 until weighed.
   uint64 memory = 17;
+  // Since when it has been compacting its context (it is busy, and says
+  // nothing else for up to some minutes): Unix time in milliseconds. 0
+  // when it isn't: also once the compaction failed or was interrupted.
+  int64 compacting_since = 18;
 }
 
 // Something an agent runs in the background.
