@@ -55,6 +55,8 @@ public enum CodexLine: Sendable, Equatable {
     case tokens(used: Int, limit: Int?)
     /// The thread's context was compacted (it says no size after).
     case compacted
+    /// It began compacting the thread's context.
+    case compacting
     /// Something went wrong, said on its own (`error`).
     case failure(String)
     /// How the account is paid for (an `account/read` answer).
@@ -212,6 +214,8 @@ public enum CodexLine: Sendable, Equatable {
                 default:
                     return []
                 }
+            case "contextCompaction":
+                return [.compacting]
             case "collabAgentToolCall" where item["tool"] as? String == "wait":
                 return [.toolStarted(id: id, name: "Wait", label: "Waiting: its subagents", inputJSON: "{}")]
             default:

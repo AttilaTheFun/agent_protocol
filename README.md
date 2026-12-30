@@ -190,7 +190,9 @@ speaking JSON-RPC a line on stdio:
   tool, a subagent (`Agent: …`) a row of its label and a tool under way
   until its item completes; subagents in `subagents`; the last request's
   tokens and the model's window in `context_used` and `context_limit`, and
-  a compaction in `context_compacted`. A subagent's thread's lines are its
+  a compaction in `context_compacted`, and while it goes on, since when
+  in `compacting_since` (Claude's `status` line, Codex's
+  `contextCompaction` item). A subagent's thread's lines are its
   own. An error Codex says it will retry isn't one yet.
 - Its approvals (`item/commandExecution/requestApproval`,
   `item/fileChange/requestApproval`, and the older `execCommandApproval`
