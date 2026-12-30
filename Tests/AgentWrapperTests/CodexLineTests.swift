@@ -234,6 +234,12 @@ final class CodexLineTests: XCTestCase {
         XCTAssertEqual(client.take(met).events, [], "once")
         let other = #"{"method":"thread/goal/updated","params":{"threadId":"other","goal":{"objective":"X","status":"complete"}}}"#
         XCTAssertEqual(client.take(other).events, [], "a subagent's thread's goal isn't the session's")
+        // Nor is its compaction, as it begins and ends.
+        for line in [#"{"method":"item/started","params":{"threadId":"sub","item":{"type":"contextCompaction","id":"k"}}}"#,
+                     #"{"method":"thread/compacted","params":{"threadId":"sub","turnId":"u"}}"#] {
+            XCTAssertEqual(client.take(line).events, [], "a subagent's compaction isn't the session's")
+        }
+        XCTAssertEqual(client.take(#"{"method":"item/started","params":{"threadId":"t","item":{"type":"contextCompaction","id":"k"}}}"#).events, [.compacting])
     }
 
     /// A thread that can't be started ends the turn waiting on it.
