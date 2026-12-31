@@ -61,6 +61,11 @@ public actor AgentCore {
     private var lowerLimit: UInt64?
     /// How often the harness and what it runs are weighed.
     private let memoryInterval: Duration
+    /// When the harness last wrote a line, or was given a turn; and how
+    /// long after it the turn is said to be quiet
+    /// (EphemeralState.quiet_since).
+    private var heard: (at: Date, clock: ContinuousClock.Instant) = (Date(), .now)
+    private let quietAfter: Duration
     /// Whether the turn under way was interrupted: its end (Claude's
     /// "error_during_execution") is then the interrupt, not an error.
     private var interrupted = false
@@ -145,11 +150,12 @@ public actor AgentCore {
     /// over its app server): the relay that asks Claude's of the driver.
     /// With none, they are declined.
     public init(agent: AgentProtocol_V1_AgentID, spec: AgentProtocol_V1_AgentSpec, launch: HarnessLaunch, approvals relay: MCPRelay? = nil,
-                memoryInterval: Duration = .seconds(5), group: SessionGroup? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) {
+                memoryInterval: Duration = .seconds(5), quietAfter: Duration = .seconds(180), group: SessionGroup? = nil, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.agent = agent
         self.spec = spec
         memoryGuard = MemoryGuard(limit: spec.memoryLimit)
         self.memoryInterval = memoryInterval
+        self.quietAfter = quietAfter
         self.group = group
         kernelKills = group.map { KernelKills(group: $0.name) }
         killsTold = group?.kills ?? 0
@@ -250,6 +256,11 @@ public actor AgentCore {
         Task { [weak self] in
             while let self, await self.guardMemory(of: pid) {
                 try? await Task.sleep(for: self.memoryInterval)
+            }
+        }
+        Task { [weak self] in
+            while let self, await self.watchQuiet() {
+                try? await Task.sleep(for: self.quietAfter / 18)
             }
         }
         let place = folder.isEmpty ? FileManager.default.currentDirectoryPath : folder
@@ -559,6 +570,7 @@ public actor AgentCore {
         row.text = text
         put(row)
         hadTurn = true
+        heard = (Date(), .now)
         now.busy = true
         now.activity = ""
         tell(.state(now))
@@ -598,7 +610,30 @@ public actor AgentCore {
         }
     }
 
+    /// Says since when the harness has written nothing, once that is
+    /// `quietAfter`, while a turn runs and nothing it tells of explains it.
+    /// False once the harness has ended.
+    private func watchQuiet() -> Bool {
+        guard endedBecause == nil else { return false }
+        let quiet = ContinuousClock.now - heard.clock
+        if now.busy, now.quietSince == 0, now.tools.isEmpty, now.compactingSince == 0, quiet >= quietAfter {
+            log("nothing from the harness for \(quiet.components.seconds) s, with a turn under way")
+            now.quietSince = Int64(heard.at.timeIntervalSince1970 * 1000)
+            tell(.state(now))
+        }
+        return true
+    }
+
+    /// A line of the harness's: no longer quiet.
+    private func hearsHarness() {
+        heard = (Date(), .now)
+        guard now.quietSince > 0 else { return }
+        now.quietSince = 0
+        tell(.state(now))
+    }
+
     private func take(_ line: String) {
+        hearsHarness()
         if client != nil { return takeClient(line) }
         for event in ClaudeLine.read(line) {
             switch event {
@@ -1047,6 +1082,7 @@ public actor AgentCore {
         clientAsks = [:]
         approvals?.finish()
         now.busy = false
+        now.quietSince = 0
         tell(.state(now))
         tell(.ended(why))
         for continuation in watchers.values { continuation.finish() }

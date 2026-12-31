@@ -483,6 +483,15 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: @unchecked Sendable {
     set {_uniqueStorage()._compactingSince = newValue}
   }
 
+  /// Since when its harness has written nothing, once that is three minutes:
+  /// Unix time in milliseconds. Only while the turn waits on nothing else it
+  /// tells of: no tool under way, no compaction. 0 again at its next line. A
+  /// long thought may be quiet too, so it doesn't say anything is wrong.
+  public var quietSince: Int64 {
+    get {_storage._quietSince}
+    set {_uniqueStorage()._quietSince = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1125,7 +1134,7 @@ nonisolated extension AgentProtocol_V1_Subagent: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EphemeralState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0\u{1}spent\0\u{1}plan\0\u{1}subscription\0\u{1}limits\0\u{1}background\0\u{1}memory\0\u{3}compacting_since\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}busy\0\u{1}thinking\0\u{1}activity\0\u{1}tools\0\u{1}subagents\0\u{1}queued\0\u{1}model\0\u{3}context_used\0\u{3}context_limit\0\u{1}responding\0\u{3}context_compacted\0\u{1}spent\0\u{1}plan\0\u{1}subscription\0\u{1}limits\0\u{1}background\0\u{1}memory\0\u{3}compacting_since\0\u{3}quiet_since\0")
 
   fileprivate class _StorageClass {
     var _busy: Bool = false
@@ -1146,6 +1155,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
     var _background: [AgentProtocol_V1_BackgroundTask] = []
     var _memory: UInt64 = 0
     var _compactingSince: Int64 = 0
+    var _quietSince: Int64 = 0
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -1174,6 +1184,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       _background = source._background
       _memory = source._memory
       _compactingSince = source._compactingSince
+      _quietSince = source._quietSince
     }
   }
 
@@ -1210,6 +1221,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
         case 16: try { try decoder.decodeRepeatedMessageField(value: &_storage._background) }()
         case 17: try { try decoder.decodeSingularUInt64Field(value: &_storage._memory) }()
         case 18: try { try decoder.decodeSingularInt64Field(value: &_storage._compactingSince) }()
+        case 19: try { try decoder.decodeSingularInt64Field(value: &_storage._quietSince) }()
         default: break
         }
       }
@@ -1276,6 +1288,9 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
       if _storage._compactingSince != 0 {
         try visitor.visitSingularInt64Field(value: _storage._compactingSince, fieldNumber: 18)
       }
+      if _storage._quietSince != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._quietSince, fieldNumber: 19)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -1303,6 +1318,7 @@ nonisolated extension AgentProtocol_V1_EphemeralState: SwiftProtobuf.Message, Sw
         if _storage._background != rhs_storage._background {return false}
         if _storage._memory != rhs_storage._memory {return false}
         if _storage._compactingSince != rhs_storage._compactingSince {return false}
+        if _storage._quietSince != rhs_storage._quietSince {return false}
         return true
       }
       if !storagesAreEqual {return false}
