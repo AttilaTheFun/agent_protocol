@@ -124,6 +124,8 @@ public actor MCPRelay {
     }
 
     private var asking: [String: Asking] = [:]
+    /// Whether an approval or a question waits for its answer.
+    var asks: Bool { !asking.isEmpty }
 
     public init(hasDriver: Bool, asksPermission: Bool, timing: Timing = Timing(), lineLimit: Int = MCPRelay.defaultLineLimit,
                 log: @escaping @Sendable (String) -> Void = { _ in }) {

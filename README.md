@@ -192,7 +192,9 @@ speaking JSON-RPC a line on stdio:
   tokens and the model's window in `context_used` and `context_limit`, and
   a compaction in `context_compacted`, and while it goes on, since when
   in `compacting_since` (Claude's `status` line, Codex's
-  `contextCompaction` item). A subagent's thread's lines are its
+  `contextCompaction` item). A turn whose harness has written nothing for
+  three minutes, with no tool under way, no compaction and nothing asked of
+  the person, says since when in `quiet_since`, until its next line. A subagent's thread's lines are its
   own. An error Codex says it will retry isn't one yet.
 - Its approvals (`item/commandExecution/requestApproval`,
   `item/fileChange/requestApproval`, and the older `execCommandApproval`
