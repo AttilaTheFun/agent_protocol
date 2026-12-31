@@ -1,6 +1,7 @@
 // A turn whose harness writes nothing (EphemeralState.quiet_since): said
 // once that has lasted, taken back at its next line, and never while a tool
-// runs, while the context is compacted or between turns.
+// runs, while the context is compacted, while it waits for the person or
+// between turns.
 
 import AgentProtocol
 import AgentWrapper
@@ -29,7 +30,7 @@ final class QuietTests: XCTestCase {
 
     /// The states of a turn of `words`, quiet after 0.4 s: "busy", "quiet"
     /// or "idle", each change once; and how far off the time said was.
-    private func states(of words: String) async throws -> (said: [String], since: Double?) {
+    private func states(of words: String, asks relay: MCPRelay? = nil, answeredAfter answer: Duration? = nil) async throws -> (said: [String], since: Double?) {
         let program = FakeClaude.write(Self.script)
         defer { try? FileManager.default.removeItem(atPath: program) }
         var spec = AgentProtocol_V1_AgentSpec()
@@ -38,13 +39,20 @@ final class QuietTests: XCTestCase {
         var agent = AgentProtocol_V1_AgentID()
         agent.uuid = "quiet"
         agent.dispatcherURL = "http://dispatcher"
-        let core = AgentCore(agent: agent, spec: spec, launch: HarnessLaunch(executable: program, arguments: []), quietAfter: .milliseconds(400))
+        let core = AgentCore(agent: agent, spec: spec, launch: HarnessLaunch(executable: program, arguments: []), approvals: relay, quietAfter: .milliseconds(400))
         let watching = await core.attach()
         try await core.start()
         // Between turns for longer than that: nothing to say.
         try await Task.sleep(for: .milliseconds(700))
         let sent = Date().timeIntervalSince1970
         await core.send(id: "m1", text: words)
+        await relay?.ask(id: "ask", tool: "Bash", summary: "ls", inputJSON: "{}", toolUseID: "") { _ in }
+        if let relay, let answer {
+            Task {
+                try? await Task.sleep(for: answer)
+                await relay.withdraw(asked: "ask")
+            }
+        }
         let watch = Task {
             var said: [String] = [], since: Double?
             for await output in watching.changes {
@@ -75,6 +83,21 @@ final class QuietTests: XCTestCase {
     func testAHarnessThatWritesIsNeverQuiet() async throws {
         let (said, _) = try await states(of: "talks")
         XCTAssertEqual(said.drop { $0 == "idle" }, ["busy", "idle"])
+    }
+
+    /// An approval or a question that waits, with no tool under way.
+    func testWhatWaitsForThePersonIsNotQuiet() async throws {
+        let relay = MCPRelay(hasDriver: true, asksPermission: true)
+        let (said, _) = try await states(of: "think", asks: relay)
+        XCTAssertEqual(said.drop { $0 == "idle" }, ["busy", "idle"])
+    }
+
+    /// Once it is answered the silence is the agent's, from then.
+    func testQuietCountsFromTheAnswer() async throws {
+        let relay = MCPRelay(hasDriver: true, asksPermission: true)
+        let (said, since) = try await states(of: "think", asks: relay, answeredAfter: .milliseconds(500))
+        XCTAssertEqual(said.drop { $0 == "idle" }, ["busy", "quiet", "busy", "idle"])
+        XCTAssertEqual(try XCTUnwrap(since), 0.5, accuracy: 0.25, "since the answer")
     }
 
     func testAToolOrACompactionExplainsIt() async throws {

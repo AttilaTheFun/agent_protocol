@@ -66,6 +66,8 @@ public actor AgentCore {
     /// (EphemeralState.quiet_since).
     private var heard: (at: Date, clock: ContinuousClock.Instant) = (Date(), .now)
     private let quietAfter: Duration
+    /// Where the harness's approvals and questions wait, whichever asked.
+    private let relay: MCPRelay?
     /// Whether the turn under way was interrupted: its end (Claude's
     /// "error_during_execution") is then the interrupt, not an error.
     private var interrupted = false
@@ -156,6 +158,7 @@ public actor AgentCore {
         memoryGuard = MemoryGuard(limit: spec.memoryLimit)
         self.memoryInterval = memoryInterval
         self.quietAfter = quietAfter
+        self.relay = relay
         self.group = group
         kernelKills = group.map { KernelKills(group: $0.name) }
         killsTold = group?.kills ?? 0
@@ -612,9 +615,13 @@ public actor AgentCore {
 
     /// Says since when the harness has written nothing, once that is
     /// `quietAfter`, while a turn runs and nothing it tells of explains it.
-    /// False once the harness has ended.
-    private func watchQuiet() -> Bool {
+    /// While an approval or a question waits for the person, with or without
+    /// a tool under way (a background subagent's), the silence is theirs: it
+    /// counts from the answer. False once the harness has ended.
+    private func watchQuiet() async -> Bool {
+        let asks = await relay?.asks ?? false
         guard endedBecause == nil else { return false }
+        if asks { hearsHarness() }
         let quiet = ContinuousClock.now - heard.clock
         if now.busy, now.quietSince == 0, now.tools.isEmpty, now.compactingSince == 0, quiet >= quietAfter {
             log("nothing from the harness for \(quiet.components.seconds) s, with a turn under way")
@@ -624,7 +631,7 @@ public actor AgentCore {
         return true
     }
 
-    /// A line of the harness's: no longer quiet.
+    /// A line of the harness's, or its wait for the person: not quiet.
     private func hearsHarness() {
         heard = (Date(), .now)
         guard now.quietSince > 0 else { return }

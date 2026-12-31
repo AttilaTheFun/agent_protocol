@@ -485,8 +485,9 @@ public nonisolated struct AgentProtocol_V1_EphemeralState: @unchecked Sendable {
 
   /// Since when its harness has written nothing, once that is three minutes:
   /// Unix time in milliseconds. Only while the turn waits on nothing else it
-  /// tells of: no tool under way, no compaction. 0 again at its next line. A
-  /// long thought may be quiet too, so it doesn't say anything is wrong.
+  /// tells of: no tool under way, no compaction, no approval or question
+  /// waiting (it counts from the answer). 0 again at its next line. A long
+  /// thought may be quiet too, so it doesn't say anything is wrong.
   public var quietSince: Int64 {
     get {_storage._quietSince}
     set {_uniqueStorage()._quietSince = newValue}
