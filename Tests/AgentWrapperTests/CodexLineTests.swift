@@ -109,7 +109,7 @@ final class CodexLineTests: XCTestCase {
         var spec = AgentProtocol_V1_AgentSpec()
         spec.harness = "codex"
         let mcp = HarnessLaunch.MCP(command: "/usr/local/bin/agent-wrapper", socket: "/tmp/agent-mcp-1/mcp.sock")
-        let asking = try HarnessLaunch.for(spec, codexProgram: "/bin/codex", mcp: mcp)
+        let asking = try HarnessLaunch.codex(spec, program: "/bin/codex", mcp: mcp, contained: true)
         XCTAssertEqual(asking.executable, "/bin/codex")
         XCTAssertEqual(asking.arguments, [
             "app-server", "-c", "features.default_mode_request_user_input=true", "-c", "suppress_unstable_features_warning=true",
@@ -126,6 +126,25 @@ final class CodexLineTests: XCTestCase {
         XCTAssertThrowsError(try HarnessLaunch.codex(spec, path: "/nowhere"))
         XCTAssertTrue(HarnessLaunch.inContainer(environment: ["AGENT_IN_CONTAINER": "1"]))
         XCTAssertFalse(HarnessLaunch.inContainer(environment: ["VISOR_IN_CONTAINER": "0"]))
+    }
+
+    func testNativeCodexHasNetworkingWithinTheWorkspaceSandbox() throws {
+        var spec = AgentProtocol_V1_AgentSpec()
+        spec.harness = "codex"
+        let base = ["app-server"] + CodexClient.questionArguments
+        for acting in [false, true] {
+            spec.skipPermissions = acting
+            let native = try HarnessLaunch.codex(spec, program: "/bin/codex", contained: false)
+            let container = try HarnessLaunch.codex(spec, program: "/bin/codex", contained: true)
+            XCTAssertEqual(native.arguments, base + ["-c", "sandbox_workspace_write.network_access=true"])
+            XCTAssertEqual(container.arguments, base)
+            XCTAssertEqual(native.codex?.sandbox, "workspace-write")
+            XCTAssertEqual(container.codex?.sandbox, acting ? "danger-full-access" : "workspace-write")
+            XCTAssertEqual(native.codex?.approvalPolicy, acting ? "never" : "on-request")
+            XCTAssertEqual(container.codex?.approvalPolicy, native.codex?.approvalPolicy)
+            XCTAssertEqual(try HarnessLaunch.for(spec, codexProgram: "/bin/codex"),
+                           HarnessLaunch.inContainer() ? container : native)
+        }
     }
 
     /// The job's further MCP servers, as Codex takes them: an HTTP server's

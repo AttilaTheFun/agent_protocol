@@ -179,7 +179,9 @@ speaking JSON-RPC a line on stdio:
   are. Its sandbox is
   `danger-full-access` only when it acts in a container
   (`AGENT_IN_CONTAINER=1` or `VISOR_IN_CONTAINER=1`, else Docker's or
-  Podman's marker), otherwise Codex's `workspace-write`.
+  Podman's marker), otherwise Codex's `workspace-write`. On the host the
+  wrapper enables networking inside `workspace-write` for both new and
+  resumed sessions. File permissions and the approval policy stay the same.
 - Each message is a `turn/start`; one sent while a turn runs waits for it,
   as Claude's do. The driver's interrupt is `turn/interrupt` (sent once the
   turn has its id). A turn Codex starts itself (its goal's, a review) is

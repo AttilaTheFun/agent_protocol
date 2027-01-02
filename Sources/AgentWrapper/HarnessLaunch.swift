@@ -158,6 +158,11 @@ public struct HarnessLaunch: Sendable, Equatable {
                              path: String? = ProcessInfo.processInfo.environment["PATH"]) throws(Problem) -> HarnessLaunch {
         guard let executable = program ?? locate("codex", path: path) else { throw .notFound("codex") }
         var arguments = ["app-server"] + CodexClient.questionArguments
+        // Native sessions use the host's network while Codex still limits
+        // file writes to the workspace. Leave container networking alone.
+        if !contained {
+            arguments += ["-c", "sandbox_workspace_write.network_access=true"]
+        }
         var environment: [String: String] = [:]
         if let mcp {
             arguments += ["-c", "mcp_servers.visor.command=\(toml(mcp.command))",
